@@ -280,3 +280,61 @@ export async function readCommunicationContext(actor: AuthenticatedUser, target:
   ctx.s.enrollments = roster.rows.map(r=>JSON.parse(String(r.data)));
   return ctx;
 }
+
+export async function readCampaignLecturerSummary(actor: AuthenticatedUser, id: string) {
+  if (actor.role !== 'admin') fail(403, 'ADMIN_ONLY', 'Chỉ Khoa được xem thống kê giảng viên theo lớp.');
+  const ctx = await readContext(actor, id, 'management');
+  const campaign = ctx.campaigns.find(p => p.id === id)!;
+  const semester = ctx.s.semesters.find(x => x.id === campaign.semesterId) || null;
+  const all = (await readCampaignEnrollments(actor, id, { projection: 'grades' }, true, ctx)).items;
+  const lecturerName = new Map(ctx.s.lecturers.map(l => [l.id, l.name]));
+  const enrollments = all
+    .filter(e => e.status !== 'withdrawn')
+    .map(e => {
+      const primaryIds: number[] = [...new Set<number>(e.assignments.filter(a => a.role === 'primary').map(a => Number(a.lecturerId)).filter(Boolean))];
+      const coIds: number[] = [...new Set<number>(e.assignments.filter(a => a.role === 'co').map(a => Number(a.lecturerId)).filter(Boolean))];
+      const ig = e.internshipGrade;
+      const latestVersion = e.versions[e.versions.length - 1];
+      const evalPair = (latestVersion && e.evaluations?.[latestVersion.id]) || {};
+      const hasPositiveScore = campaign.group === 'internship'
+        ? Boolean((ig && (ig.progress > 0 || ig.report > 0 || ig.company > 0)) || (e.finalScore != null && e.finalScore > 0))
+        : Boolean(
+            (evalPair.advisor && evalPair.advisor.score > 0) ||
+            (evalPair.reviewer && evalPair.reviewer.score > 0) ||
+            (e.finalScore != null && e.finalScore > 0),
+          );
+      return {
+        id: e.id,
+        classId: e.classId,
+        classCode: e.classCode,
+        courseCode: e.courseCode,
+        studentId: e.studentId,
+        name: e.name,
+        email: e.email,
+        className: e.className,
+        primaryLecturerIds: primaryIds,
+        coLecturerIds: coIds,
+        primaryNames: primaryIds.map(lid => lecturerName.get(lid) || '').filter(Boolean).join('; '),
+        coNames: coIds.map(lid => lecturerName.get(lid) || '').filter(Boolean).join('; '),
+        hasPositiveScore,
+        finalScore: e.finalScore ?? null,
+        gradeStatus: e.gradeStatus,
+      };
+    });
+  return {
+    semester,
+    campaign,
+    classes: ctx.classes.map(c => ({
+      id: c.id,
+      campaignId: c.campaignId,
+      semesterId: c.semesterId,
+      courseCode: c.courseCode,
+      courseName: c.courseName,
+      section: c.section,
+      code: c.code,
+      status: c.status,
+      legacy: c.legacy,
+    })),
+    enrollments,
+  };
+}

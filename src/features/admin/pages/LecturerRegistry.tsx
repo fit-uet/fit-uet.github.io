@@ -1,14 +1,34 @@
 import { apiFetch as fetch } from '../../../shared/utils/requestCache';
 import { useNavigate } from 'react-router-dom';
 import { useState, useEffect, useMemo } from 'react';
-import { User as UserIcon, Upload, Download, ArrowUpDown, Search, RefreshCw, Save, Plus, Trash2, X, Edit2, Send } from 'lucide-react';
+import { User as UserIcon, Upload, Download, ArrowUpDown, Search, RefreshCw, Save, Plus, Trash2, X, Edit2, Send, FileSpreadsheet } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import { API_BASE, saveXlsx, xlsxArrayBuffer, xlsxBlob, getGoogleDriveAccessToken, pickDriveFolder, uploadXlsxToDrive, readSpreadsheetRows, paginationBounds, clearJsonCache, PaginationControls, PageDescriptionTooltip, formatCourseCode, cleanStudentName } from '../../../shared';
+import type { AcademicSemester, CampaignSummary } from '../../../shared/academic';
+import { academicApi } from '../../academic/client';
+import {
+  computeLecturerCounts,
+  defaultDisplayClassCode,
+  type LecturerSummaryClass,
+  type LecturerSummaryEnrollment,
+  type StudentCountMode,
+} from '../../../shared/utils/uetLecturerExport';
+import { LecturerClassExportModal } from '../components/LecturerClassExportModal';
 
 export function LecturerRegistry({ token }: { token: string }) {
   const navigate = useNavigate();
   const [lecturers, setLecturers] = useState<any[]>([]);
   const [assignmentRows, setAssignmentRows] = useState<any[]>([]);
+  const [campaigns, setCampaigns] = useState<CampaignSummary[]>([]);
+  const [semesters, setSemesters] = useState<AcademicSemester[]>([]);
+  const [selectedCampaignId, setSelectedCampaignId] = useState<string>('');
+  const [summaryClasses, setSummaryClasses] = useState<LecturerSummaryClass[]>([]);
+  const [summaryEnrollments, setSummaryEnrollments] = useState<LecturerSummaryEnrollment[]>([]);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [selectedClassId, setSelectedClassId] = useState<string>('');
+  const [countMode, setCountMode] = useState<StudentCountMode>('scored');
+  const [onlyNonZero, setOnlyNonZero] = useState(false);
+  const [classExportOpen, setClassExportOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [importing, setImporting] = useState(false);
   const [importMessage, setImportMessage] = useState('');
@@ -62,6 +82,30 @@ Khoa Công nghệ Thông tin`);
         console.warn('[lecturers] cannot load advisor assignments', assignmentError);
         setAssignmentRows([]);
       }
+      try {
+        const catalog = await academicApi<{ campaigns: CampaignSummary[]; semesters: AcademicSemester[] }>(token, '/api/me/campaigns?section=base');
+        const sortedSemesters = [...(catalog.semesters || [])].sort((a, b) => b.year - a.year || a.term.localeCompare(b.term));
+        const semRank = new Map(sortedSemesters.map((s, idx) => [s.id, idx]));
+        const sortedCampaigns = [...(catalog.campaigns || [])].sort((a, b) => {
+          const sa = semRank.get(a.semesterId) ?? 999;
+          const sb = semRank.get(b.semesterId) ?? 999;
+          if (sa !== sb) return sa - sb;
+          return a.group === 'internship' && b.group !== 'internship' ? -1 : a.group !== 'internship' && b.group === 'internship' ? 1 : 0;
+        });
+        setSemesters(sortedSemesters);
+        setCampaigns(sortedCampaigns);
+        setSelectedCampaignId(prev => {
+          if (prev && sortedCampaigns.some(c => c.id === prev)) return prev;
+          const stored = sessionStorage.getItem('academic:campaign') || '';
+          if (stored && sortedCampaigns.some(c => c.id === stored)) return stored;
+          const activeInternship = sortedCampaigns.find(c => c.group === 'internship' && c.status === 'active');
+          return activeInternship?.id || sortedCampaigns[0]?.id || '';
+        });
+      } catch (catalogError) {
+        console.warn('[lecturers] cannot load academic campaigns', catalogError);
+        setCampaigns([]);
+        setSemesters([]);
+      }
     } catch (e) {
       alert('Lỗi lấy danh sách giảng viên');
     } finally {
@@ -70,6 +114,75 @@ Khoa Công nghệ Thông tin`);
   };
 
   useEffect(() => { fetchLecturers(); }, [token]);
+
+  useEffect(() => {
+    if (!selectedCampaignId) {
+      setSummaryClasses([]);
+      setSummaryEnrollments([]);
+      setSelectedClassId('');
+      return;
+    }
+    const controller = new AbortController();
+    setSummaryLoading(true);
+    setSelectedClassId('');
+    academicApi<{
+      semester: AcademicSemester | null;
+      campaign: CampaignSummary;
+      classes: LecturerSummaryClass[];
+      enrollments: LecturerSummaryEnrollment[];
+    }>(token, `/api/admin/campaigns/${selectedCampaignId}/lecturer-summary`, 'GET', undefined, controller.signal)
+      .then(data => {
+        if (controller.signal.aborted) return;
+        setSummaryClasses(Array.isArray(data?.classes) ? data.classes : []);
+        setSummaryEnrollments(Array.isArray(data?.enrollments) ? data.enrollments : []);
+      })
+      .catch(err => {
+        if (err?.name !== 'AbortError') {
+          console.warn('[lecturers] cannot load campaign lecturer summary', err);
+          setSummaryClasses([]);
+          setSummaryEnrollments([]);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setSummaryLoading(false);
+      });
+    return () => controller.abort();
+  }, [token, selectedCampaignId]);
+
+  const selectedCampaign = useMemo(
+    () => campaigns.find(c => c.id === selectedCampaignId) || null,
+    [campaigns, selectedCampaignId],
+  );
+  const selectedSemester = useMemo(
+    () => semesters.find(s => s.id === selectedCampaign?.semesterId) || null,
+    [semesters, selectedCampaign],
+  );
+
+  const lecturerCountsMap = useMemo(() => {
+    if (selectedCampaignId) {
+      return computeLecturerCounts(lecturers, summaryEnrollments, {
+        classId: selectedClassId || undefined,
+        countMode,
+      });
+    }
+    const fallback = new Map<number, { hd: number; dhd: number }>();
+    for (const l of lecturers) fallback.set(Number(l.id), { hd: 0, dhd: 0 });
+    for (const row of assignmentRows) {
+      for (const item of parseAssignmentList(row.primary_assignments)) {
+        const cur = fallback.get(item.id) || { hd: 0, dhd: 0 };
+        cur.hd += 1;
+        fallback.set(item.id, cur);
+      }
+      for (const item of parseAssignmentList(row.co_assignments)) {
+        const cur = fallback.get(item.id) || { hd: 0, dhd: 0 };
+        cur.dhd += 1;
+        fallback.set(item.id, cur);
+      }
+    }
+    return fallback;
+  }, [selectedCampaignId, lecturers, summaryEnrollments, selectedClassId, countMode, assignmentRows]);
+
+  const getLecturerCounts = (lecturer: any) => lecturerCountsMap.get(Number(lecturer?.id)) || { hd: 0, dhd: 0 };
 
   const handleSort = (key: string) => {
     let direction: 'asc' | 'desc' = 'asc';
@@ -84,7 +197,8 @@ Khoa Công nghệ Thông tin`);
     </span>
   );
   const lecturerSortValue = (lecturer: any, key: string) => {
-    if (key === 'student_count') return getLecturerStudentRows(lecturer).length;
+    if (key === 'hd_count') return getLecturerCounts(lecturer).hd;
+    if (key === 'dhd_count') return getLecturerCounts(lecturer).dhd;
     if (key === 'students_drive_link') return lecturer.students_drive_link ? 1 : 0;
     return lecturer[key] ?? '';
   };
@@ -98,6 +212,12 @@ Khoa Công nghệ Thông tin`);
         l.email?.toLowerCase().includes(lower) ||
         l.work_unit?.toLowerCase().includes(lower)
       );
+    }
+    if (onlyNonZero) {
+      result = result.filter(l => {
+        const c = getLecturerCounts(l);
+        return c.hd + c.dhd > 0;
+      });
     }
     if (sortConfig) {
       result.sort((a, b) => {
@@ -113,10 +233,22 @@ Khoa Công nghệ Thông tin`);
       });
     }
     return result;
-  }, [lecturers, searchTerm, sortConfig, assignmentRows]);
+  }, [lecturers, searchTerm, onlyNonZero, sortConfig, lecturerCountsMap]);
+
+  const visibleSummaryTotals = useMemo(() => {
+    let totalHd = 0;
+    let totalDhd = 0;
+    for (const l of filteredAndSorted) {
+      const c = getLecturerCounts(l);
+      totalHd += c.hd;
+      totalDhd += c.dhd;
+    }
+    return { totalHd, totalDhd };
+  }, [filteredAndSorted, lecturerCountsMap]);
+
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, sortConfig, lecturers.length]);
+  }, [searchTerm, onlyNonZero, selectedCampaignId, selectedClassId, countMode, sortConfig, lecturers.length]);
   const pagination = paginationBounds(filteredAndSorted.length, currentPage, pageSize);
   const paginatedLecturers = filteredAndSorted.slice((pagination.safePage - 1) * pageSize, pagination.safePage * pageSize);
   const selectedLecturerIdSet = useMemo(() => new Set(selectedLecturerIds.map(String)), [selectedLecturerIds]);
@@ -390,8 +522,11 @@ Khoa Công nghệ Thông tin`);
   };
 
   const exportXlsx = async () => {
-    const headers = ['STT', 'Họ và tên', 'Email', 'Đơn vị công tác', 'Số sinh viên hướng dẫn', 'Link Drive'];
-    const rows = filteredAndSorted.map((l, idx) => [idx + 1, l.name, l.email || '', l.work_unit || '', getLecturerStudentRows(l).length, l.students_drive_link || '']);
+    const headers = ['STT', 'Họ và tên', 'Email', 'Đơn vị công tác', 'Số SV HD', 'Số SV ĐHD', 'Link Drive'];
+    const rows = filteredAndSorted.map((l, idx) => {
+      const c = getLecturerCounts(l);
+      return [idx + 1, l.name, l.email || '', l.work_unit || '', c.hd, c.dhd, l.students_drive_link || ''];
+    });
     await saveXlsx('danh_sach_giang_vien.xlsx', headers, rows, 'Giảng viên');
   };
 
@@ -615,12 +750,90 @@ Khoa Công nghệ Thông tin`);
           <button
             onClick={exportXlsx}
             disabled={importing}
-            className="bg-[#034ea1] hover:bg-[#023a7a] text-white px-3.5 py-2 rounded-xl text-xs font-semibold shadow-xs transition-all flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer active:scale-[0.98]"
+            className="bg-white hover:bg-[#f8fafc] text-[#0f172a] border border-black/[0.08] px-3.5 py-2 rounded-xl text-xs font-semibold shadow-xs transition-all flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer active:scale-[0.98]"
           >
             <Download size={14} /> Xuất XLSX
           </button>
+          <button
+            onClick={() => setClassExportOpen(true)}
+            disabled={importing || !selectedCampaign || summaryLoading || summaryClasses.length === 0}
+            className="bg-[#034ea1] hover:bg-[#023a7a] text-white px-3.5 py-2 rounded-xl text-xs font-semibold shadow-xs transition-all flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer active:scale-[0.98]"
+            title="Xuất danh sách giảng viên theo từng lớp học phần chuẩn hành chính UET (.zip)"
+          >
+            <FileSpreadsheet size={14} /> Xuất theo lớp
+          </button>
         </div>
       </div>
+
+      {campaigns.length > 0 && (
+        <div className="bg-white border border-black/[0.08] rounded-2xl shadow-xs p-3.5 flex flex-wrap items-center gap-3 justify-between">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">Đợt / Học kỳ:</span>
+              <select
+                value={selectedCampaignId}
+                onChange={e => setSelectedCampaignId(e.target.value)}
+                className="border border-[#e2e8f0] rounded-xl px-3 py-1.5 text-xs bg-[#f8fafc] text-[#0f172a] focus:bg-white focus:border-[#034ea1] outline-none"
+              >
+                {campaigns.map(c => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">Lớp học phần:</span>
+              <select
+                value={selectedClassId}
+                onChange={e => setSelectedClassId(e.target.value)}
+                disabled={summaryLoading}
+                className="border border-[#e2e8f0] rounded-xl px-3 py-1.5 text-xs bg-[#f8fafc] text-[#0f172a] focus:bg-white focus:border-[#034ea1] outline-none disabled:opacity-60"
+              >
+                <option value="">Tất cả lớp ({summaryClasses.length})</option>
+                {summaryClasses.map(cls => (
+                  <option key={cls.id} value={cls.id}>
+                    {defaultDisplayClassCode(cls)} — {cls.courseName}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">Tính SV:</span>
+              <select
+                value={countMode}
+                onChange={e => setCountMode(e.target.value as StudentCountMode)}
+                className="border border-[#e2e8f0] rounded-xl px-3 py-1.5 text-xs bg-[#f8fafc] text-[#0f172a] focus:bg-white focus:border-[#034ea1] outline-none"
+              >
+                <option value="scored">Chỉ SV có điểm (&gt; 0)</option>
+                <option value="assigned">Tất cả SV đã phân công</option>
+              </select>
+            </div>
+            <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer select-none bg-[#f8fafc] border border-[#e2e8f0] rounded-xl px-3 py-1.5">
+              <input
+                type="checkbox"
+                checked={onlyNonZero}
+                onChange={e => setOnlyNonZero(e.target.checked)}
+                className="rounded border-slate-300 text-[#034ea1] focus:ring-[#034ea1] w-3.5 h-3.5 cursor-pointer"
+              />
+              Ẩn GV có 0 SV
+            </label>
+          </div>
+          <div className="text-xs text-slate-600 flex items-center gap-2 whitespace-nowrap">
+            {summaryLoading ? (
+              <span className="inline-flex items-center gap-1.5 text-slate-500">
+                <RefreshCw size={12} className="animate-spin" /> Đang tải số liệu lớp...
+              </span>
+            ) : (
+              <>
+                <span className="font-semibold text-slate-800">{filteredAndSorted.length}</span> GV
+                <span className="text-slate-300">·</span>
+                <span className="font-semibold text-[#034ea1]">{visibleSummaryTotals.totalHd}</span> SV HD
+                <span className="text-slate-300">·</span>
+                <span className="font-semibold text-slate-800">{visibleSummaryTotals.totalDhd}</span> SV ĐHD
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {importing && (
         <div aria-live="polite" className="mb-6 flex items-center gap-3 rounded-xl border border-green-200 bg-[#dcfce7] px-4 py-3 text-sm text-[#1b7f37]">
@@ -686,8 +899,11 @@ Khoa Công nghệ Thông tin`);
                 <th className="p-4 font-semibold whitespace-nowrap cursor-pointer hover:bg-slate-100" onClick={() => handleSort('work_unit')}>
                   Đơn vị công tác <SortIndicator col="work_unit" />
                 </th>
-                <th className="p-4 font-semibold whitespace-nowrap cursor-pointer hover:bg-slate-100" onClick={() => handleSort('student_count')}>
-                  Sinh viên <SortIndicator col="student_count" />
+                <th className="p-4 font-semibold whitespace-nowrap text-center cursor-pointer hover:bg-slate-100" onClick={() => handleSort('hd_count')}>
+                  Số SV HD <SortIndicator col="hd_count" />
+                </th>
+                <th className="p-4 font-semibold whitespace-nowrap text-center cursor-pointer hover:bg-slate-100" onClick={() => handleSort('dhd_count')}>
+                  Số SV ĐHD <SortIndicator col="dhd_count" />
                 </th>
                 <th className="p-4 font-semibold whitespace-nowrap cursor-pointer hover:bg-slate-100" onClick={() => handleSort('students_drive_link')}>
                   Link Drive <SortIndicator col="students_drive_link" />
@@ -698,12 +914,12 @@ Khoa Công nghệ Thông tin`);
             <tbody className="divide-y divide-slate-100">
               {filteredAndSorted.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="p-10 text-center text-slate-500">
+                  <td colSpan={9} className="p-10 text-center text-slate-500">
                     {lecturers.length === 0 ? 'Chưa có dữ liệu giảng viên.' : 'Không có giảng viên phù hợp.'}
                   </td>
                 </tr>
               ) : paginatedLecturers.map((l, idx) => {
-                const studentCount = getLecturerStudentRows(l).length;
+                const { hd, dhd } = getLecturerCounts(l);
                 return (
                   <tr key={l.id} className="hover:bg-slate-50/50 transition-colors">
                     <td className="p-4 text-sm text-slate-600">
@@ -767,8 +983,11 @@ Khoa Công nghệ Thông tin`);
                         l.work_unit || <span className="text-slate-400 italic text-xs">Chưa có</span>
                       )}
                     </td>
-                    <td className="p-4 text-sm text-slate-700 whitespace-nowrap">
-                      {studentCount > 0 ? <span className="font-semibold">{studentCount}</span> : <span className="text-slate-400">0</span>}
+                    <td className="p-4 text-sm text-center text-slate-700 whitespace-nowrap">
+                      {hd > 0 ? <span className="font-semibold text-slate-900">{hd}</span> : <span className="text-slate-400">0</span>}
+                    </td>
+                    <td className="p-4 text-sm text-center text-slate-700 whitespace-nowrap">
+                      {dhd > 0 ? <span className="font-semibold text-slate-900">{dhd}</span> : <span className="text-slate-400">0</span>}
                     </td>
                     <td className="p-4 text-sm whitespace-nowrap">
                       {l.students_drive_link ? <a href={l.students_drive_link} target="_blank" rel="noreferrer" className="text-sky-600 hover:underline">Mở link</a> : <span className="text-slate-300">—</span>}
@@ -826,6 +1045,22 @@ Khoa Công nghệ Thông tin`);
           label="giảng viên"
         />
       </div>
+
+      {selectedCampaign && (
+        <LecturerClassExportModal
+          key={selectedCampaign.id}
+          open={classExportOpen}
+          onClose={() => setClassExportOpen(false)}
+          campaignName={selectedCampaign.name}
+          semesterName={selectedSemester?.name || selectedCampaign.semesterName || ''}
+          semesterYear={selectedSemester?.year}
+          group={selectedCampaign.group}
+          classes={summaryClasses}
+          enrollments={summaryEnrollments}
+          lecturers={lecturers}
+          initialCountMode={countMode}
+        />
+      )}
 
       {mailMergeOpen && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
         <div className="w-full max-w-5xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-2xl">
