@@ -17,7 +17,7 @@ const Reviewer=lazy(()=>import('./ReviewerPanel').then(m=>({default:m.ReviewerPa
 type Draft={base:CampaignRecord;patch:ProjectPatch;error?:string;errorField?:string};
 export function ProjectStudentList({token,page,refresh,importAction}:{token:string;page:CampaignRecordPage|null;refresh:()=>Promise<void>;importAction:()=>void}){
   const {meta,actor,query,editQuery}=useCampaignLayout()!,campaign=meta.campaign,admin=actor.role==='admin',writable=campaign.status==='active';
-  const [drafts,setDrafts]=useState<Record<string,Draft>>({}),[editing,setEditing]=useState<Set<string>>(new Set()),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[messageError,setMessageError]=useState(false),[rowNotices,setRowNotices]=useState<Record<string,string>>({}),[savingRows,setSavingRows]=useState<string[]>([]),[selected,setSelected]=useState<string[]>([]),[pdf,setPdf]=useState(''),[deletion,setDeletion]=useState<any>(null),[reason,setReason]=useState(''),[job,setJob]=useState<any>(null),[adding,setAdding]=useState(false);
+  const [drafts,setDrafts]=useState<Record<string,Draft>>({}),[editing,setEditing]=useState<Set<string>>(new Set()),[busy,setBusy]=useState(false),[approvingTopicId,setApprovingTopicId]=useState<string | null>(null),[message,setMessage]=useState(''),[messageError,setMessageError]=useState(false),[rowNotices,setRowNotices]=useState<Record<string,string>>({}),[savingRows,setSavingRows]=useState<string[]>([]),[selected,setSelected]=useState<string[]>([]),[pdf,setPdf]=useState(''),[deletion,setDeletion]=useState<any>(null),[reason,setReason]=useState(''),[job,setJob]=useState<any>(null),[adding,setAdding]=useState(false);
   const [reviewingAdvisorChange, setReviewingAdvisorChange] = useState<CampaignRecord | null>(null);
   const [reviewComment, setReviewComment] = useState('');
   const [reviewBusy, setReviewBusy] = useState(false);
@@ -134,6 +134,35 @@ export function ProjectStudentList({token,page,refresh,importAction}:{token:stri
   useEffect(()=>{if(!job||job.status==='complete')return;const a=new AbortController();const timer=window.setInterval(()=>academicApi(token,`/api/campaigns/${campaign.id}/deletions/${job.jobId}`,'GET',undefined,a.signal).then(setJob).catch(e=>{if(e.name!=='AbortError')reportError(e);}),3000);return()=>{a.abort();clearInterval(timer);};},[job?.jobId,job?.status,token,campaign.id]);
   const removePreview=async()=>{setBusy(true);setMessage('');try{setDeletion(await academicApi(token,`/api/campaigns/${campaign.id}/deletions/preview`,'POST',{enrollmentIds:selected}));setReason('');}catch(e){reportError(e);}finally{setBusy(false);}};
   const exportFile=(dataset:string)=>{const filters=new URLSearchParams(query);for(const k of ['tab','view','page','enrollmentId','panel'])filters.delete(k);academicDownload(token,`/api/campaigns/${campaign.id}/exports/${dataset}.xlsx?${filters}`,`danh-sach-${dataset}.xlsx`).catch(reportError);};
+  const approveTopicNow=async(e:CampaignRecord)=>{
+    if(saving.current||approvingTopicId)return;
+    setApprovingTopicId(e.id);setBusy(true);setMessage('');setMessageError(false);
+    setRowNotices(old=>{const next={...old};delete next[e.id];return next;});
+    try{
+      const updated=await academicApi<any>(token,`/api/enrollments/${e.id}/topic/approve`,'POST',{expectedRevision:e.revision});
+      setDrafts(old=>{
+        const cur=old[e.id];
+        if(!cur)return old;
+        const {topic:_dropped,...restPatch}=cur.patch;
+        const hasOtherChanges=Object.keys(restPatch).some(k=>k!=='enrollmentId'&&k!=='expectedRevision');
+        const next={...old};
+        if(hasOtherChanges){
+          next[e.id]={...cur,patch:{...restPatch,expectedRevision:updated?.revision??cur.patch.expectedRevision}};
+        }else{
+          delete next[e.id];
+        }
+        latest.current=next;
+        return next;
+      });
+      setRowNotices(old=>({...old,[e.id]:'Đã duyệt đề tài.'}));
+      setMessage(`Đã duyệt đề tài của ${e.name}.`);
+      try{await refresh();}catch{setMessage(`Đã duyệt đề tài của ${e.name}. Chưa tải lại được danh sách; dùng Tải lại để cập nhật.`);}
+    }catch(error:any){
+      reportError(error);
+    }finally{
+      setApprovingTopicId(null);setBusy(false);
+    }
+  };
   const start=(e:CampaignRecord,part:string)=>toggle(e.id,part);
   const names=(e:CampaignRecord,role:string)=>lecturerNames({...e,assignments:(drafts[e.id]?.patch.assignments||e.assignments) as any},meta.lecturers,role);
   const reportError=(error:any)=>{setMessageError(true);setMessage(error.message);};
@@ -227,7 +256,43 @@ export function ProjectStudentList({token,page,refresh,importAction}:{token:stri
       {admin&&<td className="p-3 align-top"><input aria-label={`Chọn ${e.studentId} ${e.classCode}`} type="checkbox" checked={selected.includes(e.id)} disabled={busy} onChange={event=>setSelected(old=>event.target.checked?[...old,e.id]:old.filter(id=>id!==e.id))}/></td>}
       <td className="min-w-44 p-3 align-top"><strong>{e.name}</strong><p className="mt-1 text-slate-500">{e.studentId}</p><a className="text-slate-500 break-all" href={'mailto:'+e.email}>{e.email}</a>{!admin&&<p className="mt-1 text-[#034ea1]">{e.myAssignment.map(r=>r==='primary'?'GVHD':r==='reviewer'?'GVNX':'Đồng HD').join(', ')}</p>}{draft&&<p className="mt-2 text-amber-700">Chưa lưu</p>}{draft?.error&&!['topic','assignments','review'].some(part=>isEditing(e.id,part))&&<p role="alert" className="mt-2 text-rose-700">{draft.error}</p>}</td>
       <td className="min-w-24 p-3 align-top">{e.courseCode}<p className="text-slate-500 mt-1">{e.classCode}</p></td>
-      <td className="min-w-64 max-w-sm p-3 align-top space-y-2">{isEditing(e.id,'topic')&&e.topicPermissions?.canEdit?<fieldset disabled={busy}><textarea aria-invalid={draft?.errorField==='topic'} aria-label={`Đề tài ${e.studentId}`} className={academicInput} value={topic?.title??e.topic} maxLength={1500} onChange={ev=>mutate(e,'topic',{...topic,title:ev.target.value})}/>{admin&&!e.myAssignment.includes('primary')&&<input aria-label={`Lý do đề tài ${e.studentId}`} className={academicInput} placeholder="Lý do điều chỉnh" value={topic?.reason||''} onChange={ev=>mutate(e,'topic',{title:topic?.title??e.topic,...topic,reason:ev.target.value})}/>}</fieldset>:<p className="whitespace-pre-wrap break-words">{topic?.title??(e.topic||'Chưa khai đề tài')}</p>}<RecordBadge tone={e.topicReview?.status==='approved'?'success':'warning'}>{TOPIC_STATUS_NAMES[e.topicReview?.status||'unregistered']}</RecordBadge>{e.topicReview?.source==='legacy'&&<p>Công nhận dữ liệu cũ</p>}{e.topicPermissions?.canEdit&&(isEditing(e.id,'topic')?rowActions(e,'topic'):<button type="button" className="text-[#034ea1] underline disabled:opacity-50" disabled={busy} onClick={()=>start(e,'topic')}>{e.myAssignment.includes('primary')?'Sửa và duyệt':'Sửa đề tài'}</button>)}{e.topicPermissions?.canApprove&&<Button size="sm" disabled={busy} onClick={()=>mutate(e,'topic',{...topic,approve:true})}>{topic?.approve?'Chờ lưu duyệt':'Duyệt đề tài'}</Button>}{topic?.approve&&!isEditing(e.id,'topic')&&rowActions(e,'topic')}{e.topicPermissions?.requiresResubmission&&<p className="text-amber-700">Cần nộp lại theo đề tài mới</p>}{e.topicSubmissionUntil&&<p className="text-slate-500">Nộp bổ sung đến {new Date(e.topicSubmissionUntil).toLocaleString('vi-VN')}</p>}</td>
+      <td className="min-w-64 max-w-sm p-3 align-top space-y-2">
+        {isEditing(e.id,'topic')&&e.topicPermissions?.canEdit?(
+          <fieldset disabled={busy} className="space-y-2">
+            <textarea aria-invalid={draft?.errorField==='topic'} aria-label={`Đề tài ${e.studentId}`} className={academicInput} value={topic?.title??e.topic} maxLength={1500} onChange={ev=>mutate(e,'topic',{...topic,title:ev.target.value})}/>
+            {admin&&!e.myAssignment.includes('primary')&&<input aria-label={`Lý do đề tài ${e.studentId}`} className={academicInput} placeholder="Lý do điều chỉnh" value={topic?.reason||''} onChange={ev=>mutate(e,'topic',{title:topic?.title??e.topic,...topic,reason:ev.target.value})}/>}
+          </fieldset>
+        ):(
+          <p className="whitespace-pre-wrap break-words">{topic?.title??(e.topic||'Chưa khai đề tài')}</p>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <RecordBadge tone={e.topicReview?.status==='approved'?'success':'warning'}>{TOPIC_STATUS_NAMES[e.topicReview?.status||'unregistered']}</RecordBadge>
+          {e.topicReview?.source==='legacy'&&<span className="text-slate-500">Công nhận dữ liệu cũ</span>}
+        </div>
+        {isEditing(e.id,'topic')&&e.topicPermissions?.canEdit?(
+          rowActions(e,'topic')
+        ):(
+          <>
+            {(e.topicPermissions?.canApprove||e.topicPermissions?.canEdit)&&(
+              <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                {e.topicPermissions?.canApprove&&(
+                  <Button size="sm" variant="primary" disabled={busy} onClick={()=>approveTopicNow(e)}>
+                    {approvingTopicId===e.id?'Đang duyệt…':'Duyệt đề tài'}
+                  </Button>
+                )}
+                {e.topicPermissions?.canEdit&&(
+                  <button type="button" className="text-[#034ea1] hover:underline font-medium disabled:opacity-50 cursor-pointer" disabled={busy} onClick={()=>start(e,'topic')}>
+                    {e.myAssignment.includes('primary')?'Sửa và duyệt':'Sửa đề tài'}
+                  </button>
+                )}
+              </div>
+            )}
+            {!draft&&rowNotices[e.id]&&<p role="status" className="text-xs text-emerald-700">{rowNotices[e.id]}</p>}
+          </>
+        )}
+        {e.topicPermissions?.requiresResubmission&&<p className="text-amber-700">Cần nộp lại theo đề tài mới</p>}
+        {e.topicSubmissionUntil&&<p className="text-slate-500">Nộp bổ sung đến {new Date(e.topicSubmissionUntil).toLocaleString('vi-VN')}</p>}
+      </td>
       <td className="min-w-48 p-3 align-top space-y-2">{isEditing(e.id,'assignments')&&admin?assignmentFields(e):<><p>{names(e,'primary')}</p><p className="text-slate-500">Đồng HD: {(draft?.patch.assignments||e.assignments).some(a=>a.role==='co')?names(e,'co'):'—'}</p></>}{e.advisorChangeRequest?.status==='pending'&&(
         <div className="pt-0.5">
           <button
