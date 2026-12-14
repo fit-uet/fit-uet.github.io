@@ -63,6 +63,7 @@ export interface TopicPermissions {
 export interface SubmissionVersion {
   id: string; number: number; title: string; objectKey: string | null;
   filename: string | null; size: number; slidesUrl: string; demoUrl: string;
+  slidesName?: string; demoName?: string; driveCheckedAt?: string;
   state: 'empty' | 'editing' | 'submitted'; createdAt: string; submittedAt: string | null;
   topicVersion?: number;
 }

@@ -1,13 +1,14 @@
-import { PdfView } from './PdfView';
+import { SubmissionBundleView } from './SubmissionBundleView';
 import { useEffect, useState, useRef } from 'react';
 import {
   Users, CheckCircle2, Clock, AlertCircle, AlertTriangle, FileText,
   BookOpen, GraduationCap, ExternalLink, Presentation,
-  Video, ChevronDown, Check, Send, Lock, Award, Info, RefreshCw, X, Upload, Download, Eye, Search
+  Video, ChevronDown, Check, Send, Lock, Award, Info, RefreshCw, X, Upload, Download, Eye, Search, ShieldCheck
 } from 'lucide-react';
 import { Button, FormField } from '../../shared/ui';
 import { Badge } from '../../shared/ui/Badge';
 import type { AcademicClassSummary, EnrollmentView, LecturerInfo, SubmissionVersion } from '../../shared/academic';
+import type { DriveCheckResult } from '../../shared/drive';
 import { academicApi, academicPdf, academicDownload } from './client';
 import { projectVersionResult, toLetterGrade, type EnrollmentPanelMode } from './campaignPresentation';
 import { ProjectTopic } from './ProjectTopic';
@@ -65,7 +66,16 @@ export function EnrollmentPanel({
 
   const current = e.versions[e.versions.length - 1];
   const [viewedId, setViewedId] = useState(current.id);
-  useEffect(() => { setViewedId(current.id); }, [current.id]);
+  const [slidesInput, setSlidesInput] = useState(current.slidesUrl || '');
+  const [demoInput, setDemoInput] = useState(current.demoUrl || '');
+  const [checkingDrive, setCheckingDrive] = useState(false);
+  const [driveCheck, setDriveCheck] = useState<{ ok: boolean; slides: DriveCheckResult; demo: DriveCheckResult } | null>(null);
+  useEffect(() => {
+    setViewedId(current.id);
+    setSlidesInput(current.slidesUrl || '');
+    setDemoInput(current.demoUrl || '');
+    setDriveCheck(null);
+  }, [e.id, current.id]);
   const viewed = e.versions.find(v => v.id === viewedId) || current;
 
   const admin = user.role === 'admin';
@@ -106,6 +116,24 @@ export function EnrollmentPanel({
     run(() => academicApi(token, path, method, { ...body, expectedRevision: e.revision }));
 
   const base = `/api/enrollments/${e.id}`;
+
+  const handleCheckDriveLinks = async () => {
+    setCheckingDrive(true);
+    setError('');
+    try {
+      const res = await academicApi<{ ok: boolean; slides: DriveCheckResult; demo: DriveCheckResult }>(
+        token,
+        `${base}/submission/check-drive`,
+        'POST',
+        { slidesUrl: slidesInput, demoUrl: demoInput },
+      );
+      setDriveCheck(res);
+    } catch (err: any) {
+      setError(err.message || 'Không kiểm tra được liên kết Google Drive.');
+    } finally {
+      setCheckingDrive(false);
+    }
+  };
 
   const primaryLecturer = e.assignments.find(a => a.role === 'primary');
   const primaryLecturerName = lecturers.find(l => l.id === primaryLecturer?.lecturerId)?.name;
@@ -860,11 +888,30 @@ export function EnrollmentPanel({
                         name="slidesUrl"
                         type="url"
                         required
-                        defaultValue={current.slidesUrl}
+                        value={slidesInput}
+                        onChange={ev => {
+                          setSlidesInput(ev.target.value);
+                          setDriveCheck(null);
+                        }}
                         placeholder="https://docs.google.com/presentation/d/..."
                         className="w-full border border-slate-200 rounded-xl px-3.5 py-2 text-xs bg-slate-50/50 focus:bg-white focus:border-[#034ea1] outline-none transition-colors"
                         disabled={!e.topicPermissions?.canSubmit || !!e.submissionLockedAt}
                       />
+                      {driveCheck && (
+                        <div
+                          role={driveCheck.slides.ok ? 'status' : 'alert'}
+                          className={`mt-2 flex items-start gap-2 rounded-xl border px-3 py-2 text-xs leading-relaxed ${
+                            driveCheck.slides.ok
+                              ? 'bg-emerald-50/80 border-emerald-200 text-emerald-800'
+                              : 'bg-rose-50/90 border-rose-200 text-rose-800'
+                          }`}
+                        >
+                          {driveCheck.slides.ok
+                            ? <CheckCircle2 size={14} className="text-emerald-600 shrink-0 mt-0.5" />
+                            : <AlertCircle size={14} className="text-rose-600 shrink-0 mt-0.5" />}
+                          <span>{driveCheck.slides.message}</span>
+                        </div>
+                      )}
                     </div>
 
                     {/* 3. Video Demo Google Drive Link */}
@@ -878,23 +925,51 @@ export function EnrollmentPanel({
                         name="demoUrl"
                         type="url"
                         required
-                        defaultValue={current.demoUrl}
+                        value={demoInput}
+                        onChange={ev => {
+                          setDemoInput(ev.target.value);
+                          setDriveCheck(null);
+                        }}
                         placeholder="https://drive.google.com/file/d/..."
                         className="w-full border border-slate-200 rounded-xl px-3.5 py-2 text-xs bg-slate-50/50 focus:bg-white focus:border-[#034ea1] outline-none transition-colors"
                         disabled={!e.topicPermissions?.canSubmit || !!e.submissionLockedAt}
                       />
+                      {driveCheck && (
+                        <div
+                          role={driveCheck.demo.ok ? 'status' : 'alert'}
+                          className={`mt-2 flex items-start gap-2 rounded-xl border px-3 py-2 text-xs leading-relaxed ${
+                            driveCheck.demo.ok
+                              ? 'bg-emerald-50/80 border-emerald-200 text-emerald-800'
+                              : 'bg-rose-50/90 border-rose-200 text-rose-800'
+                          }`}
+                        >
+                          {driveCheck.demo.ok
+                            ? <CheckCircle2 size={14} className="text-emerald-600 shrink-0 mt-0.5" />
+                            : <AlertCircle size={14} className="text-rose-600 shrink-0 mt-0.5" />}
+                          <span>{driveCheck.demo.message}</span>
+                        </div>
+                      )}
                     </div>
 
-                    <div className="flex items-center gap-2 p-3 bg-slate-50 border border-slate-200/70 rounded-xl text-xs text-slate-500">
-                      <Info size={14} className="text-[#034ea1] shrink-0" />
-                      <span>Vui lòng mở quyền xem (Viewer) cho đường dẫn slide và video trên Google Drive trước khi nộp bài.</span>
+                    <div className="flex items-start gap-2 p-3 bg-slate-50 border border-slate-200/70 rounded-xl text-xs text-slate-600 leading-relaxed">
+                      <Info size={14} className="text-[#034ea1] shrink-0 mt-0.5" />
+                      <span>Vui lòng mở quyền chia sẻ <strong>Bất kỳ ai có đường dẫn — Người xem (Viewer)</strong> cho cả slide và video trên Google Drive. Hệ thống sẽ tự động xác minh quyền truy cập trước khi tiếp nhận bài nộp.</span>
                     </div>
 
-                    {/* Submit Button */}
-                    <div className="pt-2">
+                    {/* Action Buttons */}
+                    <div className="pt-2 flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        disabled={busy || checkingDrive || !e.topicPermissions?.canSubmit || !!e.lockedAt || !!e.submissionLockedAt || (!slidesInput.trim() && !demoInput.trim())}
+                        onClick={handleCheckDriveLinks}
+                        className="bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-semibold shadow-2xs flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                      >
+                        {checkingDrive ? <RefreshCw size={14} className="animate-spin text-[#034ea1]" /> : <ShieldCheck size={14} className="text-[#034ea1]" />}
+                        {checkingDrive ? 'Đang kiểm tra…' : 'Kiểm tra quyền chia sẻ'}
+                      </button>
                       <button
                         type="submit"
-                        disabled={busy || !e.topicPermissions?.canSubmit || !!e.lockedAt || !!e.submissionLockedAt}
+                        disabled={busy || checkingDrive || !e.topicPermissions?.canSubmit || !!e.lockedAt || !!e.submissionLockedAt}
                         className="bg-[#034ea1] hover:bg-[#023a7a] text-white px-5 py-2.5 rounded-xl text-xs font-semibold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
                       >
                         {busy ? <RefreshCw size={14} className="animate-spin" /> : <Send size={14} />}
@@ -904,19 +979,19 @@ export function EnrollmentPanel({
                   </fieldset>
                 </form>
 
-                {/* Embedded PDF Viewer if exists */}
-                {current.objectKey && (
+                {/* Embedded Bundle Viewer (PDF / Slide / Video) if exists */}
+                {(current.objectKey || current.slidesUrl || current.demoUrl) && (
                   <div className="pt-4 border-t border-slate-100">
                     <div className="flex items-center justify-between pb-3">
                       <span className="text-xs font-bold text-slate-800">Xem trước bản nộp:</span>
                       <span className="text-xs text-slate-500">Phiên bản {current.number}</span>
                     </div>
-                    <PdfView token={token} enrollmentId={e.id} version={viewed} />
+                    <SubmissionBundleView token={token} enrollmentId={e.id} version={viewed} showDriveTabs />
                   </div>
                 )}
 
                 <div className="p-3.5 rounded-xl bg-blue-50/50 border border-blue-100 text-xs text-blue-900 leading-relaxed font-medium">
-                  <strong className="text-blue-950">Lưu ý:</strong> Bộ bài nộp đầy đủ gồm 3 thành phần: file PDF báo cáo (tối đa 10 MB), link Google Drive slide thuyết trình và video demo. Vui lòng cấp quyền xem (Viewer) cho liên kết Google Drive trước khi nộp.
+                  <strong className="text-blue-950">Lưu ý:</strong> Bộ bài nộp đầy đủ gồm 3 thành phần: tệp PDF báo cáo (tối đa 10 MB), đường dẫn Google Drive slide thuyết trình và video demo. Cả hai đường dẫn Google Drive bắt buộc phải mở quyền <strong>Bất kỳ ai có đường dẫn (Viewer)</strong>.
                 </div>
               </section>
 
@@ -1290,35 +1365,7 @@ export function EnrollmentPanel({
               </div>
             </div>
 
-            {/* Quick Action Resource Links */}
-            {(viewed.slidesUrl || viewed.demoUrl) && (
-              <div className="flex flex-wrap gap-2.5">
-                {viewed.slidesUrl && (
-                  <a
-                    href={viewed.slidesUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold transition-all"
-                  >
-                    <Presentation size={14} className="text-amber-600" />
-                    Slide thuyết trình <ExternalLink size={11} className="opacity-60" />
-                  </a>
-                )}
-                {viewed.demoUrl && (
-                  <a
-                    href={viewed.demoUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-semibold transition-all"
-                  >
-                    <Video size={14} className="text-indigo-600" />
-                    Video demo <ExternalLink size={11} className="opacity-60" />
-                  </a>
-                )}
-              </div>
-            )}
-
-            <PdfView token={token} enrollmentId={e.id} version={viewed} />
+            <SubmissionBundleView token={token} enrollmentId={e.id} version={viewed} showDriveTabs={project} />
           </div>
 
           {/* Lecturer / Admin Evaluation Column */}

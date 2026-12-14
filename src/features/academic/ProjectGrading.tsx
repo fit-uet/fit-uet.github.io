@@ -6,7 +6,7 @@ import {academicInput} from './form';
 import {CampaignToolbarActions,useCampaignLayout} from './CampaignLayoutContext';
 import {gradeNames,lecturerNames,projectVersionResult,type CampaignRecordPage} from './campaignPresentation';
 import {RecordBadge} from './CampaignRecords';
-import {PdfView} from './PdfView';
+import {SubmissionBundleView} from './SubmissionBundleView';
 import {useProjectNavigationGuard} from './useProjectNavigationGuard';
 
 export function ProjectGrading({token,page,refresh}:{token:string;page:CampaignRecordPage|null;refresh:()=>Promise<void>}){
@@ -97,8 +97,8 @@ function ProjectGradingEditor({token,id,rowRevision,refresh,previous,next,move,c
     <section aria-label="Báo cáo để chấm" className={`${mobile==='report'?'':'hidden lg:block'} min-w-0 rounded-xl border border-slate-200 bg-white p-4 space-y-3`}>
      <FormField label="Phiên bản báo cáo"><select aria-label="Phiên bản báo cáo" className={academicInput} value={viewed} onChange={ev=>guard(()=>setViewed(ev.target.value))}>{[...e.versions].reverse().map(v=><option key={v.id} value={v.id}>Phiên bản {v.number}{v.id===current!.id?' · Hiện hành':''}</option>)}</select></FormField>
      {v.id!==current!.id&&<p className="text-sm text-amber-800">Đang xem bản cũ (chỉ dùng để tham khảo, không thể nhập điểm).</p>}
-     <p className="text-sm">{v.title||'Chưa có tên trong phiên bản bài'}</p><div className="flex gap-4 text-sm">{v.slidesUrl&&<a className="text-[#034ea1] underline" href={v.slidesUrl} target="_blank" rel="noreferrer">Mở slide ↗</a>}{v.demoUrl&&<a className="text-[#034ea1] underline" href={v.demoUrl} target="_blank" rel="noreferrer">Mở video demo ↗</a>}</div>
-     {(mobile==='report'||desktop)&&<PdfView token={token} enrollmentId={e.id} version={v}/>}
+     <p className="text-sm">{v.title||'Chưa có tên trong phiên bản bài'}</p>
+     {(mobile==='report'||desktop)&&<SubmissionBundleView token={token} enrollmentId={e.id} version={v} showDriveTabs/>}
     </section>
     <section aria-label="Đánh giá" className={`${mobile==='grade'?'':'hidden lg:block'} min-w-0 rounded-xl border border-slate-200 bg-white p-4 space-y-4 self-start`}>
      {e.canSeeGrades?<><div className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-3 text-sm"><p>GVHD — 60%<strong className="block">{shown.pair.advisor?.score?.toFixed(1)??'—'}</strong></p><p>GVNX — 40%<strong className="block">{shown.pair.reviewer?.score?.toFixed(1)??'—'}</strong></p></div><p className="text-sm">Tổng kết: <strong>{shown.total?.toFixed(1)??'Chưa đủ điểm'}</strong> · {historical?'Lịch sử đánh giá · Chỉ xem':gradeNames[e.gradeStatus]}</p></>:<p className="text-sm text-slate-500">Giảng viên đồng hướng dẫn chỉ có quyền xem bài nộp, không xem hoặc nhập điểm đánh giá.</p>}

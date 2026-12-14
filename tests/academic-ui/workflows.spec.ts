@@ -856,3 +856,57 @@ test('student and lecturer guides are edited separately and displayed by role in
   await Promise.all([adminSession.context.close(),studentSession.context.close(),lecturerSession.context.close()]);
  }
 });
+
+test('student Drive sharing check hard-blocks private links and lecturers preview PDF, slides and video inline',async({browser})=>{
+ const svSession=await session(browser,'student'),lecSession=await session(browser,'lecturer'),adminSession=await session(browser,'admin');
+ const c=svSession.classes.find(x=>x.courseCode==='INT3131')!,adminHeaders={Authorization:'Bearer '+adminSession.token};
+ try{
+  const own=await(await svSession.context.request.get(`${previewOrigin}/api/campaigns/${c.campaignId}/enrollments?classId=${c.id}`,{headers:{Authorization:'Bearer '+svSession.token}})).json();
+  let rec=own.items[0];
+  if(rec.lockedAt){
+   const unlocked=await adminSession.context.request.put(`${previewOrigin}/api/admin/enrollments/${rec.id}/grade-lock`,{headers:adminHeaders,data:{expectedRevision:rec.revision,locked:false,reason:'Chuẩn bị kiểm thử Drive'}});
+   if(unlocked.status()===200)rec=await unlocked.json();
+  }
+  if(rec.submissionLockedAt){
+   const reopened=await adminSession.context.request.post(`${previewOrigin}/api/admin/enrollments/${rec.id}/submission/reopen`,{headers:adminHeaders,data:{expectedRevision:rec.revision,submissionUntil:'2099-01-01T00:00:00Z',reason:'Chuẩn bị kiểm thử Drive'}});
+   if(reopened.status()===200)rec=await reopened.json();
+  }
+
+  await svSession.page.goto(`/#/campaigns/${c.campaignId}?tab=students&enrollmentId=${rec.id}`);
+  await svSession.page.locator('input[name=pdf]').setInputFiles({name:'drive-check.pdf',mimeType:'application/pdf',buffer:pdf()});
+  await svSession.page.getByRole('textbox',{name:'Link Google Drive slide',exact:true}).fill('https://docs.google.com/presentation/d/ok-slide-99/edit');
+  await svSession.page.getByRole('textbox',{name:'Link Google Drive video demo',exact:true}).fill('https://drive.google.com/file/d/private-demo-99/view');
+  await svSession.page.getByRole('button',{name:'Kiểm tra quyền chia sẻ',exact:true}).click();
+  await expect(svSession.page.getByText('Slide_Bao_Cao.pptx',{exact:false})).toBeVisible();
+  await expect(svSession.page.getByRole('alert').filter({hasText:'Không thể truy cập Video demo'})).toBeVisible();
+
+  await svSession.page.getByRole('button',{name:'Xác nhận nộp bài',exact:true}).click();
+  await expect(svSession.page.getByRole('alert').filter({hasText:'Không thể truy cập Video demo'}).first()).toBeVisible();
+
+  await svSession.page.getByRole('textbox',{name:'Link Google Drive video demo',exact:true}).fill('https://drive.google.com/file/d/ok-demo-99/view');
+  await svSession.page.getByRole('button',{name:'Kiểm tra quyền chia sẻ',exact:true}).click();
+  await expect(svSession.page.getByText('Video_Demo.mp4',{exact:false})).toBeVisible();
+  await svSession.page.getByRole('button',{name:'Xác nhận nộp bài',exact:true}).click();
+  await expect(svSession.page.getByText('Đã lưu thành công.',{exact:false})).toBeVisible();
+
+  // Lecturer previews PDF, Slides, and Video inline right beside the grading form.
+  await lecSession.page.goto(`/#/campaigns/${c.campaignId}?tab=grades&classId=${c.id}`);
+  await lecSession.page.getByRole('row').filter({hasText:'24020001'}).getByRole('button',{name:'Sinh viên An',exact:true}).click();
+  await expect(lecSession.page.locator('iframe[title^="Báo cáo"]')).toBeVisible();
+  await lecSession.page.getByRole('tab',{name:'Slide thuyết trình',exact:true}).click();
+  await expect(lecSession.page.locator('iframe[src="https://docs.google.com/presentation/d/ok-slide-99/preview"]')).toBeVisible();
+  await expect(lecSession.page.getByRole('link',{name:'Mở trong tab mới',exact:true})).toHaveAttribute('href','https://docs.google.com/presentation/d/ok-slide-99/edit');
+  await lecSession.page.getByRole('tab',{name:'Video demo',exact:true}).click();
+  await expect(lecSession.page.locator('iframe[src="https://drive.google.com/file/d/ok-demo-99/preview"]')).toBeVisible();
+  await expect(lecSession.page.getByRole('link',{name:'Mở trong tab mới',exact:true})).toHaveAttribute('href','https://drive.google.com/file/d/ok-demo-99/view');
+
+  // Lecturer opens Video directly from the student list modal.
+  await lecSession.page.goto(`/#/campaigns/${c.campaignId}?tab=students&classId=${c.id}`);
+  await lecSession.page.getByRole('row').filter({hasText:'24020001'}).getByRole('button',{name:'Xem Video',exact:true}).click();
+  await expect(lecSession.page.getByRole('dialog').locator('iframe[src="https://drive.google.com/file/d/ok-demo-99/preview"]')).toBeVisible();
+
+  expect([...svSession.errors,...lecSession.errors,...adminSession.errors]).toEqual([]);
+ }finally{
+  await Promise.all([svSession.context.close(),lecSession.context.close(),adminSession.context.close()]);
+ }
+});

@@ -294,7 +294,7 @@ Tài liệu này hướng dẫn Quý Thầy/Cô quy trình theo dõi sinh viên,
 ## 3. Chấm điểm và nộp kết quả đánh giá
 
 - Thời gian nhập và điều chỉnh điểm của đợt hiện tại: từ **00:00 ngày 14/12/2026** đến **23:59 ngày 27/12/2026**.
-- Tại mục **Chấm điểm**, Thầy/Cô chọn từng sinh viên để xem trực tiếp báo cáo PDF cùng đường dẫn slide, video ngay bên cạnh biểu mẫu nhập điểm.
+- Tại mục **Chấm điểm**, Thầy/Cô chọn từng sinh viên để xem trực tiếp cả 3 thành phần (**Báo cáo PDF**, **Slide thuyết trình**, **Video demo**) qua các tab ngay bên cạnh biểu mẫu nhập điểm (hoặc bấm **Mở trong tab mới** khi cần).
 - Thầy/Cô nhập điểm theo thang điểm 10 cùng nhận xét chuyên môn vào đúng phần đánh giá theo vai trò được phân công (**GVHD chiếm 60%** hoặc **GVNX chiếm 40%**):
   - Bấm **Lưu điểm** để gửi kết quả đánh giá về Khoa cho sinh viên đang xem, hoặc bấm **Lưu & tiếp theo** để lưu và chuyển sang sinh viên kế tiếp.
   - Các nội dung đang gõ nhưng chưa bấm lưu chỉ mang tính tạm thời và chưa được ghi nhận về Khoa. Trong thời hạn chấm điểm và trước khi Khoa chốt khóa bảng điểm, Thầy/Cô vẫn có thể cập nhật lại điểm đã nộp.
@@ -426,8 +426,8 @@ Tài liệu này hướng dẫn sinh viên quy trình theo dõi hồ sơ, khai b
   1. **Báo cáo PDF:** Tải trực tiếp lên hệ thống, dung lượng tối đa **10 MB**.
   2. **Đường dẫn Google Drive chứa slide thuyết trình.**
   3. **Đường dẫn Google Drive chứa video trình diễn (demo) sản phẩm.**
-- **Yêu cầu quan trọng về quyền truy cập Google Drive:** Trước khi xác nhận nộp bài, sinh viên cần kiểm tra và mở quyền xem (**Viewer** — bất kỳ ai có đường dẫn đều có thể xem) cho cả hai đường dẫn slide và video demo để GVHD và Giảng viên nhận xét (GVNX) truy cập được thuận lợi.
-- Bấm **Xác nhận nộp bài** và kiểm tra lại tệp báo cáo tại khung **Xem trước bản nộp** để bảo đảm tệp hiển thị đầy đủ, không bị lỗi phông chữ hoặc lỗi trang.
+- **Yêu cầu quan trọng về quyền truy cập Google Drive:** Trước khi xác nhận nộp bài, sinh viên bắt buộc mở quyền xem công khai (**Bất kỳ ai có đường dẫn — Người xem / Viewer**) cho cả hai tệp slide và video demo. Sinh viên có thể bấm **Kiểm tra quyền chia sẻ** để xác minh ngay; hệ thống cũng sẽ tự động kiểm tra lại và từ chối tiếp nhận nếu đường dẫn chưa mở quyền xem công khai hoặc sai định dạng tệp.
+- Bấm **Xác nhận nộp bài** và kiểm tra lại đầy đủ cả 3 tab (**Báo cáo PDF**, **Slide thuyết trình**, **Video demo**) tại khung **Xem trước bản nộp**.
 - Trong thời gian mở nộp bài và trước khi có điểm đánh giá đầu tiên, sinh viên vẫn có thể cập nhật lại tệp PDF hoặc các đường dẫn. Khi một trong hai giảng viên nộp điểm đầu tiên, bộ bài nộp sẽ tự động được khóa.
 
 ## 5. Trao đổi với giảng viên và gửi câu hỏi về Khoa

@@ -25,6 +25,41 @@ const { updateCampaign } = await import('../server/academic/campaigns');
 const { academicRouter } = await import('../server/academic/routes');
 const { commonRouter } = await import('../server/routes/common.routes');
 const { legacyPreview, applyLegacy } = await import('../server/academic/legacy');
+const { setDriveVerifierForTests } = await import('../server/services/googleDrive');
+setDriveVerifierForTests(async (role, _rawUrl, parsed) => {
+  if (parsed.fileId.startsWith('private-')) {
+    return {
+      ok: false,
+      role,
+      code: 'DRIVE_ACCESS_DENIED',
+      fileId: parsed.fileId,
+      message: `Không thể truy cập ${role === 'slides' ? 'Slide thuyết trình' : 'Video demo'}. Vui lòng mở quyền Bất kỳ ai có đường dẫn (Viewer) trên Google Drive.`,
+      checkedBy: 'drive_api',
+    };
+  }
+  if (parsed.fileId.startsWith('wrong-type-')) {
+    return {
+      ok: false,
+      role,
+      code: 'DRIVE_INVALID_TYPE',
+      fileId: parsed.fileId,
+      name: 'khong-hop-le.zip',
+      mimeType: 'application/zip',
+      message: `Tệp tại ô ${role === 'slides' ? 'Slide thuyết trình' : 'Video demo'} (khong-hop-le.zip) không đúng định dạng yêu cầu.`,
+      checkedBy: 'drive_api',
+    };
+  }
+  return {
+    ok: true,
+    role,
+    fileId: parsed.fileId,
+    name: role === 'slides' ? 'Slide_Bao_Cao.pptx' : 'Video_Demo.mp4',
+    mimeType: role === 'slides' ? 'application/vnd.google-apps.presentation' : 'video/mp4',
+    previewUrl: parsed.previewUrl,
+    message: `Đã xác minh quyền xem công khai · ${role === 'slides' ? 'Slide_Bao_Cao.pptx' : 'Video_Demo.mp4'}`,
+    checkedBy: 'drive_api',
+  };
+});
 const projectRoot = process.cwd();
 const storageRoot = await mkdtemp(join(tmpdir(), 'academic-preview-'));
 const admin = { id: 1, email: 'admin@vnu.edu.vn', name: 'Khoa', role: 'admin' as const };

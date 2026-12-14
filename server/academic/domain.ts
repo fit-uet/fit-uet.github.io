@@ -5,6 +5,7 @@ import {
   type CourseEvaluation, type LecturerInfo, type SubmissionVersion, type Term,
 } from '../../src/shared/academic';
 import { fail, type Snapshot } from './store';
+import { parseDriveUrl } from '../../src/shared/drive';
 import type { AuthenticatedUser } from '../types';
 import { emptyTopicReview } from './topicMigration';
 
@@ -119,12 +120,9 @@ export function totalScore(c: AcademicClass, e: CourseEnrollment) {
   return weightedScore(active('advisor', pair.advisor), active('reviewer', pair.reviewer));
 }
 export function driveUrl(value: unknown) {
-  const raw = text(value);
-  try {
-    const url = new URL(raw);
-    if (url.protocol === 'https:' && !url.username && !url.password && ['drive.google.com', 'docs.google.com'].includes(url.hostname)) return url.toString();
-  } catch { /* validation below */ }
-  return fail(422, 'INVALID_DRIVE_URL', 'Cần liên kết HTTPS Google Drive/Google Slides hợp lệ.');
+  const parsed = parseDriveUrl(value);
+  if (parsed) return parsed.openUrl;
+  return fail(422, 'INVALID_DRIVE_URL', 'Cần liên kết HTTPS trực tiếp tới tệp Google Drive hoặc Google Slides hợp lệ (không dùng đường dẫn thư mục hay trang chủ Drive).');
 }
 export function validateAssignments(s: Snapshot, c: AcademicClass, e: CourseEnrollment, input: { lecturerId: number; role: string }[]) {
   if (!Array.isArray(input) || input.length > 20) fail(422, 'INVALID_ASSIGNMENTS', 'Phân công không hợp lệ.');

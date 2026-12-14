@@ -13,7 +13,7 @@ import { AcademicError, commit, fail, readPreview, savePreview, snapshot } from 
 import { course, currentVersion, getClass, getEnrollment, requireAdmin, requireRead, totalScore } from './domain';
 import { planImport } from './imports';
 import * as service from './service';
-import { submitBundle } from './submissions';
+import { checkSubmissionDriveLinks, submitBundle } from './submissions';
 import { deliverAcademicOutbox } from './outbox';
 import { legacyPreview, applyLegacy, hasUnmappedLegacyInternship } from './legacy';
 import { internshipAction, autoInternshipAdvisors } from './internship';
@@ -160,6 +160,7 @@ academicRoute('put', '/api/admin/classes/:classId/grade-locks', req => service.b
 academicRoute('get', '/api/enrollments/:enrollmentId/submission', async req => {
   const { e } = await readEnrollment(req.user,req.params.enrollmentId); return { versions: e.versions, needsRevision: e.needsRevision, comment: e.reviewComment, revision: e.revision, locked: !!e.submissionLockedAt };
 });
+academicRoute('post', '/api/enrollments/:enrollmentId/submission/check-drive', req => checkSubmissionDriveLinks(req.user, req.params.enrollmentId, req.body || {}));
 academicRoute('post', '/api/enrollments/:enrollmentId/submission', async req => {
   const f = await form(req); const pdf = f.get('pdf');
   return submitBundle(req.user, req.params.enrollmentId, { expectedRevision: Number(f.get('expectedRevision')), slidesUrl: String(f.get('slidesUrl') || ''), demoUrl: String(f.get('demoUrl') || ''), reusePdfVersionId: String(f.get('reusePdfVersionId') || '') }, pdf && typeof pdf !== 'string' && pdf.size > 0 ? { bytes: Buffer.from(await pdf.arrayBuffer()), name: pdf.name, mime: pdf.type } : undefined);

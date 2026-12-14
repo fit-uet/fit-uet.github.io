@@ -1,11 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import { MAX_REPORT_BYTES } from '../config';
 import { deleteReportObject, saveReportObject, safeFilename } from '../services/storage';
+import { verifyDriveLink } from '../services/googleDrive';
 import type { AuthenticatedUser } from '../types';
 import type { SubmissionVersion } from '../../src/shared/academic';
 import { commit, fail, snapshot } from './store';
 import { course, currentVersion, driveUrl, getClass, getEnrollment, hasGrade, now, requireRead, requireRevision, requireWindow, requireWritable } from './domain';
 import { enrollmentView, event } from './service';
+
+export async function checkSubmissionDriveLinks(actor: AuthenticatedUser, enrollmentId: string, input: { slidesUrl?: string; demoUrl?: string }) {
+  const s = await snapshot(); const e = getEnrollment(s, enrollmentId); const c = getClass(s, e.classId);
+  requireRead(s, c, actor, e);
+  if (course(c).group !== 'project') fail(422, 'PROJECT_ONLY', 'Kiểm tra liên kết Google Drive chỉ áp dụng cho Thực hành nghiên cứu.');
+  const [slides, demo] = await Promise.all([
+    verifyDriveLink('slides', input?.slidesUrl ?? ''),
+    verifyDriveLink('demo', input?.demoUrl ?? ''),
+  ]);
+  return { ok: slides.ok && demo.ok, slides, demo };
+}
 
 export async function submitBundle(actor: AuthenticatedUser, enrollmentId: string, input: { expectedRevision: number; slidesUrl?: string; demoUrl?: string; reusePdfVersionId?: string }, file?: { bytes: Buffer; name: string; mime: string }) {
   const s = await snapshot(); const e = getEnrollment(s, enrollmentId); const c = getClass(s, e.classId);
@@ -22,10 +34,26 @@ export async function submitBundle(actor: AuthenticatedUser, enrollmentId: strin
   if (!file && !reference) fail(422, 'PDF_REQUIRED', 'Cần chọn file PDF báo cáo.');
   if (file && (!file.name.toLowerCase().endsWith('.pdf') || file.mime !== 'application/pdf' || file.bytes.length < 5 || !file.bytes.subarray(0, 1024).includes(Buffer.from('%PDF-')))) fail(422, 'INVALID_PDF', 'File phải là PDF hợp lệ.');
   if (file && file.bytes.length > MAX_REPORT_BYTES) fail(413, 'PDF_TOO_LARGE', 'PDF vượt quá 10 MB. Vui lòng nén lại.');
+  let slidesName: string | undefined, demoName: string | undefined, driveCheckedAt: string | undefined;
+  if (project) {
+    const [slidesCheck, demoCheck] = await Promise.all([
+      verifyDriveLink('slides', slidesUrl),
+      verifyDriveLink('demo', demoUrl),
+    ]);
+    if (!slidesCheck.ok) fail(slidesCheck.code === 'DRIVE_CHECK_UNAVAILABLE' ? 503 : 422, slidesCheck.code || 'DRIVE_ACCESS_DENIED', slidesCheck.message);
+    if (!demoCheck.ok) fail(demoCheck.code === 'DRIVE_CHECK_UNAVAILABLE' ? 503 : 422, demoCheck.code || 'DRIVE_ACCESS_DENIED', demoCheck.message);
+    slidesName = slidesCheck.name || undefined;
+    demoName = demoCheck.name || undefined;
+    driveCheckedAt = now();
+  }
   const version: SubmissionVersion = {
     id: randomUUID(), number: currentVersion(e).number + 1, title: e.topic,
     objectKey: reference?.objectKey || null, filename: reference?.filename || null,
-    size: reference?.size || 0, slidesUrl, demoUrl, state: 'submitted', createdAt: now(), submittedAt: now(),
+    size: reference?.size || 0, slidesUrl, demoUrl,
+    ...(slidesName ? { slidesName } : {}),
+    ...(demoName ? { demoName } : {}),
+    ...(driveCheckedAt ? { driveCheckedAt } : {}),
+    state: 'submitted', createdAt: now(), submittedAt: now(),
     ...(project ? { topicVersion: e.topicReview!.version } : {}),
   };
   let uploadedKey: string | null = null;

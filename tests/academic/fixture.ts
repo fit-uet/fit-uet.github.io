@@ -4,6 +4,7 @@ import { libsqlDatabase } from '../../server/academic/libsql';
 import { initAcademicSchema } from '../../server/academic/schema';
 
 export async function createAcademicFixture() {
+  process.env.NODE_ENV = 'test';
   const client = createClient({ url: 'file::memory:' }); setDb(libsqlDatabase(client));
   await client.executeMultiple(`
     PRAGMA foreign_keys=ON;
