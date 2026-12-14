@@ -294,6 +294,9 @@ function App() {
                               <Link to="/plan" onClick={() => setIsMenuOpen(false)} className="flex items-center gap-2 px-4 py-2.5 hover:bg-slate-50 text-xs font-medium transition-colors border-b border-slate-50">
                                 <FileText size={15} className="text-blue-600" /> Kế hoạch triển khai
                               </Link>
+                              <Link to="/student-guide" onClick={() => setIsMenuOpen(false)} className="flex items-center gap-2 px-4 py-2.5 hover:bg-slate-50 text-xs font-medium transition-colors border-b border-slate-50">
+                                <CircleHelp size={15} className="text-slate-500" /> Hướng dẫn sử dụng
+                              </Link>
                               <Link to="/reports/final" onClick={() => setIsMenuOpen(false)} className="flex items-center gap-2 px-4 py-2.5 hover:bg-slate-50 text-xs font-medium transition-colors border-b border-slate-50">
                                 <FileText size={15} className="text-blue-600" /> Báo cáo học phần
                               </Link>

@@ -235,3 +235,33 @@ Nếu chưa rõ quy trình hoặc gặp lỗi nghiệp vụ, giảng viên có t
 - Dùng chat nhóm cho thông báo chung và chat riêng cho góp ý cá nhân.
 - Tải và kiểm tra báo cáo trước hạn chấm điểm.
 - Nộp điểm trực tiếp về Khoa khi đã hoàn tất đánh giá.`;
+
+export const DEFAULT_STUDENT_GUIDE = `# Hướng dẫn sử dụng hệ thống cho Sinh viên — Nhóm học phần Thực tập
+
+Tài liệu này hướng dẫn sinh viên các bước đăng ký nơi thực tập, xác nhận đơn vị tiếp nhận, nộp báo cáo cuối kỳ và theo dõi tiến độ thực hiện các học phần Thực tập (**INT4002**, **INT3508**, **INT4003**) trên hệ thống của Khoa Công nghệ Thông tin.
+
+## 1. Đăng nhập và cập nhật hồ sơ cá nhân
+
+- Sinh viên đăng nhập bằng tài khoản email VNU (\`@vnu.edu.vn\`) và kiểm tra đầy đủ thông tin cá nhân tại mục **Cập nhật hồ sơ** (họ tên, MSSV, lớp khóa học, số điện thoại liên hệ và học phần Thực tập đăng ký).
+- Chọn đúng học kỳ và mở nhóm môn **Thực tập** tại **Trang chủ**.
+
+## 2. Đăng ký nguyện vọng nơi thực tập
+
+- Trong thời gian Khoa mở đăng ký, sinh viên chọn tối đa **05 nơi thực tập** trong danh sách doanh nghiệp đối tác hoặc tự nhập doanh nghiệp ngoài danh sách.
+- Nếu có nguyện vọng thực tập tại trường, sinh viên đăng ký nơi thực tập là **Trường Đại học Công nghệ** và chủ động liên hệ xin ý kiến đồng ý của giảng viên Khoa CNTT.
+- Khi cần thay đổi toàn bộ nguyện vọng trong thời gian mở đăng ký, sinh viên có thể hủy đăng ký hiện tại để đăng ký lại.
+
+## 3. Xác nhận nơi thực tập chính thức và liên hệ GVHD
+
+- Sau khi có kết quả tuyển chọn hoặc phỏng vấn, sinh viên đăng nhập hệ thống và xác nhận **01 nơi thực tập chính thức** trong thời hạn quy định.
+- Ngay sau khi Khoa công bố phân công Giảng viên hướng dẫn (GVHD), sinh viên chủ động liên hệ với Thầy/Cô qua email hoặc mục **Trao đổi** trên hệ thống để báo cáo kế hoạch và tiến độ thực tập định kỳ.
+
+## 4. Nộp báo cáo thực tập cuối kỳ
+
+- Sinh viên tải biểu mẫu báo cáo của Khoa, hoàn thiện nội dung và gộp (merge) bản scan/ảnh rõ nét trang **Phiếu đánh giá kết quả thực tập** (có điểm, nhận xét, chữ ký người hướng dẫn và dấu tròn của doanh nghiệp nếu thực tập tại doanh nghiệp) vào chung **01 tệp PDF duy nhất** (dung lượng tối đa **10 MB**).
+- Nộp tệp PDF trực tiếp tại mục **Báo cáo cuối kỳ** trong thời hạn Khoa quy định và kiểm tra lại bản xem trước trên hệ thống.
+
+## 5. Trao đổi, Hỏi đáp và theo dõi kết quả
+
+- Sử dụng mục **Trao đổi** để liên hệ trực tiếp với GVHD và mục **Hỏi đáp** để tra cứu FAQ hoặc gửi câu hỏi về Khoa.
+- Theo dõi các thông báo mới tại biểu tượng chuông thông báo. Điểm tổng kết chính thức của học phần được công bố theo quy chế đào tạo tại **Cổng thông tin Đào tạo** của Nhà trường.`;

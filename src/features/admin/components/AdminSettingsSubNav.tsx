@@ -7,7 +7,7 @@ const SETTINGS_TABS = [
   { path: '/admin/settings', label: 'Cài đặt học phần', icon: Settings },
   { path: '/admin/plan', label: 'Kế hoạch triển khai', icon: FileText },
   { path: '/admin/registration-rules', label: 'Quy định thực tập', icon: Shield },
-  { path: '/admin/lecturer-guide', label: 'Hướng dẫn GV', icon: BookOpen },
+  { path: '/admin/lecturer-guide', label: 'Hướng dẫn sử dụng', icon: BookOpen },
   { path: '/admin/faq', label: 'Cài đặt FAQ', icon: CircleHelp },
 ];
 

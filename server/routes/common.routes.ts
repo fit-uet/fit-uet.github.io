@@ -10,6 +10,7 @@ import {
   DEFAULT_REGISTRATION_RULES,
   DEFAULT_STUDENT_FAQ,
   DEFAULT_LECTURER_FAQ,
+  DEFAULT_STUDENT_GUIDE,
   DEFAULT_LECTURER_GUIDE,
 } from '../config';
 
@@ -320,6 +321,15 @@ commonRouter.get('/api/settings/faq', requireAuth, async (req: any, res: any) =>
     });
   } catch (e: any) {
     res.status(503).json({ error: 'Không tải được FAQ. Vui lòng thử lại sau.', detail: e.message });
+  }
+});
+
+commonRouter.get('/api/student-guide', requireAuth, async (req: any, res: any) => {
+  try {
+    const setting = (await db.execute("SELECT value FROM settings WHERE key = 'student_guide_md'")).rows[0] as unknown as { value: string };
+    res.json({ guide: setting?.value || DEFAULT_STUDENT_GUIDE });
+  } catch (e: any) {
+    res.status(503).json({ error: 'Không tải được hướng dẫn sử dụng. Vui lòng thử lại sau.', detail: e.message });
   }
 });
 

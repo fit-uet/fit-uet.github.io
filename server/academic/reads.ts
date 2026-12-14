@@ -10,7 +10,7 @@ import { requireRead, getClass, course,lecturerFor } from './domain';
 import { hydrateLegacy } from './legacy';
 
 const campaignIdSql = `COALESCE(json_extract(c.data,'$.campaignId'),c.semester_id||CASE WHEN json_extract(c.data,'$.courseCode') IN ('INT3131','INT3132') THEN ':project' ELSE ':internship' END)`;
-const withoutContent = (data: string) => `json_remove(${data},'$.settings.plan','$.settings.lecturerGuide','$.settings.studentFaq','$.settings.lecturerFaq','$.settings.registrationRules')`;
+const withoutContent = (data: string) => `json_remove(${data},'$.settings.plan','$.settings.studentGuide','$.settings.lecturerGuide','$.settings.studentFaq','$.settings.lecturerFaq','$.settings.registrationRules')`;
 // Read models use one consistent SQL snapshot, filter before transferring rows,
 // and join live legacy assignments rather than treating the academic copy as truth.
 function buildRecordCte(accessOnly=false, lookup: 'class' | 'student' | 'enrollment' = 'class'){
@@ -129,7 +129,7 @@ export async function readContext(actor: AuthenticatedUser, id = '', section = '
   }
   // No legacy enrollment hydration here; only the shared settings overlay.
   applyReadSettings(s, settings);
-  if (light) for (const item of [...s.campaigns!, ...s.classes]) for (const field of ['plan','lecturerGuide','studentFaq','lecturerFaq','registrationRules']) item.settings[field] = '';
+  if (light) for (const item of [...s.campaigns!, ...s.classes]) for (const field of ['plan','studentGuide','lecturerGuide','studentFaq','lecturerFaq','registrationRules']) item.settings[field] = '';
   const classes = s.classes.filter(c => actor.role === 'admin' || c.status !== 'draft' && (classCounts.get(c.id) || 0) > 0 || canJoin(c, actor)).map(c => ({ ...c, semesterName: s.semesters.find(x => x.id === c.semesterId)?.name || '', courseName: course(c).name, group: course(c).group, enrollmentCount: actor.role === 'admin' ? classCounts.get(c.id) || 0 : undefined, canJoin: canJoin(c, actor) && !enrolledClasses.has(c.id), canManage: actor.role === 'admin' }));
   const campaigns = s.campaigns!.filter(p => actor.role === 'admin' || !p.pendingMigration && classes.some(c => c.campaignId === p.id)).map(p => ({ ...p, semesterName: s.semesters.find(x => x.id === p.semesterId)?.name || '', name: `${GROUP_NAMES[p.group]} · ${s.semesters.find(x => x.id === p.semesterId)?.name || ''}`, classCount: classes.filter(c => c.campaignId === p.id).length, studentCount: counts.get(p.id)?.studentCount || 0, enrollmentCount: counts.get(p.id)?.enrollmentCount || 0 }));
   if (id && !s.campaigns!.some(p => p.id === id)) fail(404, 'CAMPAIGN_NOT_FOUND', 'Không tìm thấy nhóm môn.');
@@ -143,7 +143,7 @@ function applyReadSettings(s: Snapshot, rows: any[]) {
       const value = settings[`${old}_${key}`] || ''; const time = value ? new Date(/(Z|[+-]\d\d:\d\d)$/.test(value) ? value : `${value.replace(' ','T')}+07:00`) : null;
       p.settings[`${field}${suffix}`] = time && Number.isFinite(time.getTime()) ? time.toISOString() : value;
     }
-    for (const [field,key] of Object.entries({ plan:'implementation_plan_md',registrationRules:'registration_rules_md',lecturerGuide:'lecturer_guide_md',studentFaq:'faq_student_md',lecturerFaq:'faq_lecturer_md',allowedCohorts:'allowed_registration_cohorts' })) if (settings[key] !== undefined) p.settings[field] = settings[key];
+    for (const [field,key] of Object.entries({ plan:'implementation_plan_md',registrationRules:'registration_rules_md',studentGuide:'student_guide_md',lecturerGuide:'lecturer_guide_md',studentFaq:'faq_student_md',lecturerFaq:'faq_lecturer_md',allowedCohorts:'allowed_registration_cohorts' })) if (settings[key] !== undefined) p.settings[field] = settings[key];
     p.settings.notifyOnCompletion = settings.notify_on_grade_submission !== '0';
     p.settings.publishGradesToStudents = settings.publish_grades_to_students === '1';
     for (const c of s.classes.filter(c=>c.campaignId===p.id)) c.settings={...p.settings};

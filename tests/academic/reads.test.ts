@@ -78,7 +78,7 @@ test('separate roster omits numerical grades and grading progress aggregates all
 });
 test('light campaign sections omit content and summary counts match the old model',async()=>{
  const old=await campaignDetail(admin,campaignId);const light=await readCampaignDetail(admin,campaignId,'base'),overview=await readCampaignDetail(admin,campaignId,'overview');
- assert.equal(light.campaign.enrollmentCount,old.campaign.enrollmentCount);assert.equal(light.campaign.studentCount,old.campaign.studentCount);assert.deepEqual(light.stats,{});assert.equal(light.campaign.settings.plan,'');
+ assert.equal(light.campaign.enrollmentCount,old.campaign.enrollmentCount);assert.equal(light.campaign.studentCount,old.campaign.studentCount);assert.deepEqual(light.stats,{});assert.equal(light.campaign.settings.plan,'');assert.equal(light.campaign.settings.studentGuide,'');
  for(const key of ['studentCount','enrollmentCount','submitted','graded','advisorMissing','reviewerMissing'])assert.equal(overview.stats[key],old.stats[key],key);
  const catalog=await readCampaignCatalog(sv);assert.equal(catalog.campaigns.find(p=>p.id===campaignId)!.enrollmentCount,2);
 });

@@ -629,7 +629,7 @@ export function EnrollmentPanel({
               <div className="mt-3 pt-3 border-t border-slate-100 text-xs text-slate-600 leading-relaxed max-h-72 overflow-y-auto pr-1 space-y-2">
                 <p>• Sinh viên cần thống nhất và được Giảng viên hướng dẫn duyệt tên đề tài trước khi nộp bài.</p>
                 <p>• Bộ bài nộp đầy đủ gồm 3 thành phần: Báo cáo PDF (tối đa 10 MB), link Google Drive slide thuyết trình, link Google Drive video demo sản phẩm.</p>
-                <p>• Cần cấp quyền xem slide và video cho GVHD/GVNX trước khi nộp.</p>
+                <p>• Sinh viên cần mở quyền xem (Viewer) cho cả hai đường dẫn Google Drive trước khi xác nhận nộp bài để GVHD và GVNX có thể truy cập.</p>
               </div>
             </details>
           </aside>
@@ -887,7 +887,7 @@ export function EnrollmentPanel({
 
                     <div className="flex items-center gap-2 p-3 bg-slate-50 border border-slate-200/70 rounded-xl text-xs text-slate-500">
                       <Info size={14} className="text-[#034ea1] shrink-0" />
-                      <span>Cấp quyền xem slide và video cho GVHD/GVNX trước khi nộp.</span>
+                      <span>Vui lòng mở quyền xem (Viewer) cho đường dẫn slide và video trên Google Drive trước khi nộp bài.</span>
                     </div>
 
                     {/* Submit Button */}

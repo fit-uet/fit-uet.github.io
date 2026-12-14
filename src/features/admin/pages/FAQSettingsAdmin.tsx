@@ -11,6 +11,8 @@ import {
   API_BASE,
   DEFAULT_STUDENT_FAQ,
   DEFAULT_LECTURER_FAQ,
+  DEFAULT_PROJECT_STUDENT_FAQ,
+  DEFAULT_PROJECT_LECTURER_FAQ,
   convertDocxFileToMarkdown,
   CACHE_TTL,
   clearJsonCache,
@@ -53,7 +55,9 @@ export function FAQSettingsAdmin({ token }: { token: string }) {
   const saveFaq=actions.save,saving=actions.saving;
 
   const activeKey = activeTab === 'student' ? 'faq_student_md' : 'faq_lecturer_md';
-  const activeDefault = editor?.campaign.group==='project' ? '' : activeTab === 'student' ? DEFAULT_STUDENT_FAQ : DEFAULT_LECTURER_FAQ;
+  const activeDefault = editor?.campaign.group==='project'
+    ? (activeTab === 'student' ? DEFAULT_PROJECT_STUDENT_FAQ : DEFAULT_PROJECT_LECTURER_FAQ)
+    : (activeTab === 'student' ? DEFAULT_STUDENT_FAQ : DEFAULT_LECTURER_FAQ);
 
   const handleImportDocx = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

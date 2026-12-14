@@ -7,7 +7,7 @@ import remarkGfm from 'remark-gfm';
 import {useCampaignNavigate as useNavigate} from '../../academic/useCampaignNavigate';
 import React, { useState, useEffect } from 'react';
 import { Upload, RefreshCw, Save, FileText } from 'lucide-react';
-import { API_BASE, convertDocxFileToMarkdown, clearJsonCache, PageDescriptionTooltip, DEFAULT_PLAN } from '../../../shared';
+import { API_BASE, convertDocxFileToMarkdown, clearJsonCache, PageDescriptionTooltip, DEFAULT_PLAN, DEFAULT_PROJECT_PLAN } from '../../../shared';
 import { AdminSettingsSubNav } from '../components/AdminSettingsSubNav';
 
 export function PlanSettingsAdmin({ token }: { token: string }) {
@@ -109,7 +109,7 @@ export function PlanSettingsAdmin({ token }: { token: string }) {
             </label>
             <button
               disabled={actions.busy || readOnly}
-              onClick={() => setPlanContent(editor?.campaign.group==='project'?'':DEFAULT_PLAN)}
+              onClick={() => setPlanContent(editor?.campaign.group==='project'?DEFAULT_PROJECT_PLAN:DEFAULT_PLAN)}
               className="text-xs font-semibold text-slate-700 bg-white border border-black/[0.08] px-3.5 py-1.5 rounded-xl hover:bg-[#f8fafc] shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
             >
               Khôi phục mặc định

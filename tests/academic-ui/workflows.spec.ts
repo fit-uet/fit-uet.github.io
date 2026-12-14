@@ -503,7 +503,7 @@ test('original admin cards and dedicated content editors remain functional insid
     await expect.poll(async()=>{const r=await context.request.get(`${previewOrigin}/api/campaigns/${legacy.campaignId}`,{headers:auth});return(await r.json()).campaign.settings.plan;}).toBe(value);
     const after=await(await context.request.get(`${previewOrigin}/api/campaigns/${project.campaignId}`,{headers:auth})).json();expect(after.campaign.settings.plan).toBe(before.campaign.settings.plan);
     await feature(page,'faq-editor');await expect(page.getByRole('tab',{name:'FAQ Giảng viên',exact:true})).toBeVisible();await page.getByRole('tab',{name:'FAQ Giảng viên',exact:true}).click();await expect(page.locator('textarea')).toBeVisible();
-    await feature(page,'guide-editor');await expect(page.getByRole('button',{name:'Lưu hướng dẫn',exact:true})).toBeVisible();await expect(page.locator('input[type=file]')).toHaveCount(1);
+    await feature(page,'guide-editor');await expect(page.getByRole('tab',{name:'Hướng dẫn Sinh viên',exact:true})).toBeVisible();await expect(page.getByRole('tab',{name:'Hướng dẫn Giảng viên',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Lưu hướng dẫn',exact:true})).toBeVisible();await expect(page.locator('input[type=file]')).toHaveCount(1);
     expect(calls.some(url=>/\/enrollments|\/submissions|chat-context/.test(url))).toBe(false);expect(errors).toEqual([]);
   }finally{await context.close();}
 });
@@ -820,9 +820,39 @@ test('settings only edit operational fields; dedicated content editors occur onc
   await page.goto(`/#/campaigns/${campaign}?tab=settings`);await expect(page.getByRole('heading',{name:'Thiết lập',exact:true})).toBeVisible();await expect(page.locator('textarea')).toHaveCount(0);await expect(page.locator('input[type=file]')).toHaveCount(0);await expect(page.locator('input[type=datetime-local]')).toHaveCount(6);
   await expect(page.getByLabel('Khai đề tài — Đóng lúc',{exact:true})).toHaveValue('2099-12-20T23:59:59');
   await page.getByRole('button',{name:'Lưu thiết lập nhóm môn',exact:true}).click();await expect.poll(()=>saved.length).toBe(1);expect(saved[0].settings.topicCloseAt).toBe(until);expect(Object.keys(saved[0].settings).sort()).toEqual(['topicOpenAt','topicCloseAt','submissionOpenAt','submissionCloseAt','gradingOpenAt','gradingCloseAt','notifyOnCompletion','publishGradesToStudents'].sort());
-  const after=await(await context.request.get(`${previewOrigin}/api/campaigns/${campaign}`,{headers})).json();for(const field of ['plan','lecturerGuide','studentFaq','lecturerFaq'])expect(after.campaign.settings[field]).toBe(meta.campaign.settings[field]);
+  const after=await(await context.request.get(`${previewOrigin}/api/campaigns/${campaign}`,{headers})).json();for(const field of ['plan','studentGuide','lecturerGuide','studentFaq','lecturerFaq'])expect(after.campaign.settings[field]).toBe(meta.campaign.settings[field]);
   await page.screenshot({path:`${screenshots}/settings-no-duplicate-desktop.png`,fullPage:true});
   const links=page.getByRole('region',{name:'Các trang biên tập nội dung'});await links.getByRole('button',{name:'Cài đặt Kế hoạch',exact:true}).click();await expect(page.locator('textarea')).toHaveCount(1);await expect(page.locator('input[type=file]')).toHaveCount(1);await expect(page.getByRole('button',{name:'Lưu kế hoạch',exact:true})).toHaveCount(1);
   await feature(page,'settings');await page.setViewportSize({width:390,height:844});await expect(page.locator('textarea')).toHaveCount(0);expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);await page.screenshot({path:`${screenshots}/settings-no-duplicate-mobile.png`,fullPage:true});expect(errors).toEqual([]);
  }finally{await context.close();}
+});
+
+test('student and lecturer guides are edited separately and displayed by role in project campaigns',async({browser})=>{
+ const adminSession=await session(browser,'admin'),studentSession=await session(browser,'student'),lecturerSession=await session(browser,'lecturer');
+ const campaign=adminSession.classes.find(c=>c.courseCode==='INT3132').campaignId;
+ try{
+  await adminSession.page.goto(`/#/campaigns/${campaign}?tab=guide-editor`);
+  await expect(adminSession.page.getByRole('tab',{name:'Hướng dẫn Sinh viên',exact:true})).toHaveAttribute('aria-selected','true');
+  await adminSession.page.getByRole('button',{name:'Khôi phục mặc định',exact:true}).click();
+  await expect(adminSession.page.locator('textarea')).toContainText('Hướng dẫn sử dụng hệ thống cho Sinh viên — Nhóm học phần Thực hành nghiên cứu');
+  await adminSession.page.getByRole('tab',{name:'Hướng dẫn Giảng viên',exact:true}).click();
+  await adminSession.page.getByRole('button',{name:'Khôi phục mặc định',exact:true}).click();
+  await expect(adminSession.page.locator('textarea')).toContainText('Hướng dẫn sử dụng hệ thống cho Giảng viên — Nhóm học phần Thực hành nghiên cứu');
+  await adminSession.page.getByRole('button',{name:'Lưu hướng dẫn',exact:true}).click();
+  await expect(adminSession.page.getByText('Đã lưu nội dung.',{exact:false})).toBeVisible();
+
+  await studentSession.page.goto('/#/student-guide');
+  await expect(studentSession.page).toHaveURL(/tab=guide/);
+  await expect(studentSession.page.getByRole('heading',{name:'Hướng dẫn sử dụng',exact:true})).toBeVisible();
+  await expect(studentSession.page.getByText('Hướng dẫn sử dụng hệ thống cho Sinh viên — Nhóm học phần Thực hành nghiên cứu')).toBeVisible();
+  await expect(studentSession.page.getByRole('button',{name:'Cài đặt hướng dẫn',exact:true})).toHaveCount(0);
+
+  await lecturerSession.page.goto(`/#/campaigns/${campaign}?tab=guide`);
+  await expect(lecturerSession.page.getByText('Hướng dẫn sử dụng hệ thống cho Giảng viên — Nhóm học phần Thực hành nghiên cứu')).toBeVisible();
+  await expect(lecturerSession.page.getByText('Hướng dẫn sử dụng hệ thống cho Sinh viên — Nhóm học phần Thực hành nghiên cứu')).toHaveCount(0);
+
+  expect([...adminSession.errors,...studentSession.errors,...lecturerSession.errors]).toEqual([]);
+ }finally{
+  await Promise.all([adminSession.context.close(),studentSession.context.close(),lecturerSession.context.close()]);
+ }
 });

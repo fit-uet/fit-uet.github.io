@@ -190,7 +190,7 @@ export function CampaignSettingsPanel({ token, c, run, busy }: { token: string; 
         <div className="flex flex-wrap gap-2.5">
           {[
             ['plan-editor', 'Cài đặt Kế hoạch'],
-            ['guide-editor', 'Cài đặt Hướng dẫn GV'],
+            ['guide-editor', 'Cài đặt Hướng dẫn sử dụng'],
             ['faq-editor', 'Cài đặt FAQ'],
             ...(c.group === 'internship' ? [['rules-editor', 'Cài đặt Quy định thực tập']] : []),
           ].map(([tab, label]) => (

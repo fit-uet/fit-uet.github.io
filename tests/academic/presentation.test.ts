@@ -19,7 +19,7 @@ test('function cards respect course group and role without exposing management t
   assert.ok(project.includes('students'));assert.ok(!project.includes('assignments')&&project.includes('grades')&&!project.includes('reports'));
   assert.ok(!project.includes('registrations') && !project.includes('final-internships'));
   assert.ok(campaignModules(true, false, true).some(x => x.id === 'registrations'));
-  assert.deepEqual(campaignModules(false, true, false).map(x => x.id), ['students', 'plan', 'chat', 'questions']);
+  assert.deepEqual(campaignModules(false, true, false).map(x => x.id), ['students', 'plan', 'guide', 'chat', 'questions']);
   assert.ok(campaignModules(false, false, false).every(x => !['settings', 'assignments', 'announcements'].includes(x.id)));
 });
 

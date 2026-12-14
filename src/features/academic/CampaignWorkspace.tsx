@@ -152,7 +152,7 @@ function CampaignWorkspace({ id, token, user }: { id: string; token: string; use
   const synthetic = { ...data.classes[0], ...p, code: GROUP_NAMES[p.group], courseName: GROUP_NAMES[p.group], canJoin: false } as AcademicClassSummary;
   const editorTitles: Record<string, string> = {
     'plan-editor': 'Cài đặt Kế hoạch',
-    'guide-editor': 'Cài đặt Hướng dẫn GV',
+    'guide-editor': 'Cài đặt Hướng dẫn sử dụng',
     'faq-editor': 'Cài đặt FAQ',
     'rules-editor': 'Cài đặt Quy định thực tập',
   };

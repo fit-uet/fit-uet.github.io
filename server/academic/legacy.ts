@@ -78,7 +78,7 @@ export async function hydrateLegacy(s: Snapshot) {
         const time = value ? new Date(/(Z|[+-]\d\d:\d\d)$/.test(value) ? value : `${value.replace(' ', 'T')}+07:00`) : null;
         p.settings[`${field}${suffix}`] = time && Number.isFinite(time.getTime()) ? time.toISOString() : value;
       }
-      for (const [field, key] of Object.entries({ plan: 'implementation_plan_md', registrationRules: 'registration_rules_md', lecturerGuide: 'lecturer_guide_md', studentFaq: 'faq_student_md', lecturerFaq: 'faq_lecturer_md', allowedCohorts: 'allowed_registration_cohorts' })) if (settings[key] !== undefined) p.settings[field] = settings[key];
+      for (const [field, key] of Object.entries({ plan: 'implementation_plan_md', registrationRules: 'registration_rules_md', studentGuide: 'student_guide_md', lecturerGuide: 'lecturer_guide_md', studentFaq: 'faq_student_md', lecturerFaq: 'faq_lecturer_md', allowedCohorts: 'allowed_registration_cohorts' })) if (settings[key] !== undefined) p.settings[field] = settings[key];
       p.settings.notifyOnCompletion = settings.notify_on_grade_submission !== '0';
       p.settings.publishGradesToStudents = settings.publish_grades_to_students === '1';
       for (const c of s.classes.filter(c => c.campaignId === p.id)) c.settings = { ...p.settings };

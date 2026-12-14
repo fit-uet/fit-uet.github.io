@@ -235,7 +235,7 @@ export function ClassChat({ token, user, data }: { token: string; user: any; dat
 
       {!threads.length ? (
         <div className="bg-white border border-slate-200/80 rounded-2xl p-8 text-center text-slate-500 text-sm">
-          Chưa có nhóm hướng dẫn để trao đổi. GVNX sử dụng phần nhận xét/yêu cầu sửa trong hồ sơ.
+          Hiện chưa có cuộc trò chuyện hướng dẫn nào. Giảng viên nhận xét vui lòng trao đổi chuyên môn thông qua mục nhận xét và yêu cầu chỉnh sửa trong hồ sơ sinh viên.
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-4 min-h-[620px]">

@@ -42,6 +42,7 @@ import {
   DEFAULT_REGISTRATION_RULES,
   DEFAULT_STUDENT_FAQ,
   DEFAULT_LECTURER_FAQ,
+  DEFAULT_STUDENT_GUIDE,
   DEFAULT_LECTURER_GUIDE,
 } from '../config';
 import { NotificationInput } from '../types';
@@ -2822,8 +2823,12 @@ adminRouter.get('/api/lecturer-guide', requireAuth, async (req: any, res: any) =
   });
 adminRouter.get('/api/settings/lecturer-guide', requireAuth, requireAdmin, async (req: any, res: any) => {
     try {
-      const setting = (await db.execute("SELECT value FROM settings WHERE key = 'lecturer_guide_md'")).rows[0] as unknown as { value: string };
-      res.json({ guide: setting?.value || DEFAULT_LECTURER_GUIDE });
+      const lecturerSetting = (await db.execute("SELECT value FROM settings WHERE key = 'lecturer_guide_md'")).rows[0] as unknown as { value: string };
+      const studentSetting = (await db.execute("SELECT value FROM settings WHERE key = 'student_guide_md'")).rows[0] as unknown as { value: string };
+      res.json({
+        guide: lecturerSetting?.value || DEFAULT_LECTURER_GUIDE,
+        student_guide_md: studentSetting?.value || DEFAULT_STUDENT_GUIDE,
+      });
     } catch (e: any) {
       res.status(503).json({ error: 'Không tải được cài đặt hướng dẫn sử dụng. Vui lòng thử lại sau.', detail: e.message });
     }
@@ -2834,6 +2839,12 @@ adminRouter.put('/api/settings/lecturer-guide', requireAuth, requireAdmin, async
         sql: "INSERT OR REPLACE INTO settings (key, value) VALUES ('lecturer_guide_md', ?)",
         args: [String(req.body.guide || '')],
       });
+      if (req.body.student_guide_md !== undefined) {
+        await db.execute({
+          sql: "INSERT OR REPLACE INTO settings (key, value) VALUES ('student_guide_md', ?)",
+          args: [String(req.body.student_guide_md || '')],
+        });
+      }
       res.json({ success: true });
     } catch (e: any) {
       res.status(503).json({ error: 'Không lưu được hướng dẫn sử dụng. Vui lòng thử lại sau.', detail: e.message });

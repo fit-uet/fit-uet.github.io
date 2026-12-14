@@ -34,6 +34,7 @@ export function campaignModules(admin: boolean, student: boolean, internship: bo
     { id: 'students', title: 'Hồ sơ', description: 'Thông tin học phần, đề tài và báo cáo', icon: 'student' },
     ...(internship ? [{ id:'reports',title:'Báo cáo cuối kỳ',description:'Nộp và xem báo cáo thực tập',icon:'reports'}] : []),
     { id: 'plan', title: 'Kế hoạch và hướng dẫn', description: 'Mốc thời gian và quy định học phần', icon: 'plan' },
+    { id: 'guide', title: 'Hướng dẫn sử dụng', description: 'Hướng dẫn sử dụng hệ thống cho sinh viên', icon: 'plan' },
     { id: 'chat', title: 'Trao đổi', description: 'Trao đổi với giảng viên hướng dẫn', icon: 'chat' },
     { id: 'questions', title: 'Hỏi đáp', description: 'Câu hỏi thường gặp và hỗ trợ từ Khoa', icon: 'questions' },
   ];
@@ -50,7 +51,7 @@ export function campaignModules(admin: boolean, student: boolean, internship: bo
     { id: 'grades', title: internship ? 'Bảng điểm' : 'Chấm điểm', description: internship ? 'Chấm điểm, tổng hợp kết quả' : 'Báo cáo, điểm GVHD 60% và GVNX 40%', icon: 'grades' },
     { id: 'chat', title: 'Trao đổi', description: 'Trao đổi riêng và nhóm hướng dẫn', icon: 'chat' },
     { id: 'plan', title: 'Kế hoạch và hướng dẫn', description: 'Kế hoạch triển khai và hướng dẫn giảng viên', icon: 'plan' },
-    { id: 'guide', title: 'Hướng dẫn sử dụng', description: 'Hướng dẫn giảng viên', icon: 'plan' },
+    { id: 'guide', title: 'Hướng dẫn sử dụng', description: admin ? 'Hướng dẫn sinh viên và giảng viên' : 'Hướng dẫn giảng viên', icon: 'plan' },
     { id: 'questions', title: 'Hỏi đáp', description: 'Câu hỏi thường gặp và hỗ trợ', icon: 'questions' },
     ...(admin ? [
       { id: 'announcements', title: 'Thông báo', description: 'Thông báo theo nhóm hoặc lớp đã chọn', icon: 'announcements' },
