@@ -448,7 +448,7 @@ test('functions load on demand, revisit with ETag, debounce searches and export 
     expect(calls.some(r=>/\/enrollments|\/submissions|chat-context|\/questions|import/.test(r.url))).toBe(false);
     await feature(page,'students');await expect(page.getByText('Sinh viên An',{exact:true})).toHaveCount(2);
     expect(listResponses).toEqual([200]);const first=calls.find(r=>r.url.includes('/enrollments?'))!;expect(new URL(first.url).searchParams.get('projection')).toBe('students');
-    await feature(page,'plan');await expect(page.getByRole('heading',{name:'Kế hoạch và hướng dẫn',exact:true})).toBeVisible();await feature(page,'students');await expect.poll(()=>listResponses.length).toBe(2);expect(listResponses[1]).toBe(304);
+    await feature(page,'plan');await expect(page.getByRole('heading',{name:'Kế hoạch',exact:true})).toBeVisible();await feature(page,'students');await expect.poll(()=>listResponses.length).toBe(2);expect(listResponses[1]).toBe(304);
     expect(calls.filter(r=>r.url.includes('/enrollments?')&&r.tag).at(-1)!.control).toBe('max-age=0');
     const beforeSearch=calls.filter(r=>r.url.includes('/enrollments?')).length;
     await page.getByLabel('Tìm sinh viên',{exact:true}).fill('2402');await page.getByLabel('Tìm sinh viên',{exact:true}).fill('24020001');
@@ -480,7 +480,7 @@ test('legacy pagination exports every filtered result and does not load campaign
 test('a successful save invalidates the active function in another browser tab',async({browser})=>{
   const {page,context,classes,errors}=await session(browser,'admin');const p=classes.find(c=>c.courseCode==='INT3132').campaignId;const editor=await context.newPage();
   try{
-    await page.goto(`/#/campaigns/${p}?tab=plan`);await expect(page.getByRole('heading',{name:'Kế hoạch và hướng dẫn',exact:true})).toBeVisible();
+    await page.goto(`/#/campaigns/${p}?tab=plan`);await expect(page.getByRole('heading',{name:'Kế hoạch',exact:true})).toBeVisible();
     await editor.goto(`/#/campaigns/${p}?tab=plan-editor`);await editor.locator('textarea').fill('Kế hoạch đồng bộ giữa hai tab nghiệm thu');
     editor.on('dialog',dialog=>dialog.accept());await editor.getByRole('button',{name:'Lưu kế hoạch',exact:true}).click();
     await expect(page.getByText('Kế hoạch đồng bộ giữa hai tab nghiệm thu',{exact:true})).toBeVisible();expect(errors).toEqual([]);
@@ -538,7 +538,7 @@ test('compact chrome preserves all role navigation without loading records when 
     const {page,context,classes,errors}=await session(browser,role);const p=classes.find(c=>c.courseCode==='INT3132').campaignId;const calls:string[]=[];
     page.on('request',r=>{if(r.url().includes('/api/'))calls.push(r.url());});
     try{
-      await page.goto(`/#/campaigns/${p}?tab=plan`);await expect(page.getByRole('heading',{name:'Kế hoạch và hướng dẫn',exact:true})).toBeVisible();
+      await page.goto(`/#/campaigns/${p}?tab=plan`);await expect(page.getByRole('heading',{name:'Kế hoạch',exact:true})).toBeVisible();
       const chrome=page.getByTestId('campaign-chrome');expect((await chrome.boundingBox())!.height).toBeLessThanOrEqual(88);
       await expect(chrome).not.toContainText('Đang hoạt động');await expect(chrome).not.toContainText('lần học');await expect(page.getByTestId('campaign-list-toolbar')).toHaveCount(0);
       await expect(page.getByRole('navigation',{name:'Chức năng nhóm môn'}).locator('[data-campaign-tab="plan"]')).toBeVisible();await expect(page.getByRole('button',{name:'Thêm chức năng'})).toHaveCount(0);
