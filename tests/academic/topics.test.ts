@@ -35,7 +35,7 @@ async function submit(reuse = false) {
   return submitBundle(sv, e.id, { expectedRevision: current.revision, slidesUrl: 'https://docs.google.com/presentation/d/slide/edit', demoUrl: 'https://drive.google.com/file/d/demo/view', reusePdfVersionId: reuse ? currentVersion(current).id : undefined }, reuse ? undefined : pdf);
 }
 async function mark(value: number, comment = 'Đánh giá') { const row = await fresh(); return grade(alpha, e.id, 'advisor', { expectedRevision: row.revision, submissionVersionId: currentVersion(row).id, score: value, comment }); }
-async function settings(input: Record<string, string>) { const s = await snapshot(); const p = s.campaigns!.find(p => p.id === c.campaignId)!; await updateCampaign(admin, p.id, { expectedRevision: p.revision, settings: input }); c = getClass(await snapshot(), c.id); }
+async function settings(input: Record<string, string | boolean>) { const s = await snapshot(); const p = s.campaigns!.find(p => p.id === c.campaignId)!; await updateCampaign(admin, p.id, { expectedRevision: p.revision, settings: input }); c = getClass(await snapshot(), c.id); }
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'project-topics-')); previousCwd = process.cwd(); process.chdir(directory);
   client = await createAcademicFixture();
@@ -212,4 +212,35 @@ test('shortening the campaign grading deadline also ends the automatic submissio
   await settings({gradingCloseAt:'2026-12-21T23:59:59+07:00'});
   assert.equal(enrollmentView(await snapshot(),c,await fresh(),sv).topicPermissions?.canSubmit,false);
   await assert.rejects(submit(),errorCode('OUTSIDE_WINDOW'));
+});
+
+test('allowSubmitWithoutTopicApproval lets students submit and lecturers grade without advisor approval while still requiring a declared topic', async () => {
+  await settings({ allowSubmitWithoutTopicApproval: true });
+  // Still requires a topic title before submitting
+  assert.equal(enrollmentView(await snapshot(), c, await fresh(), sv).topicPermissions?.canSubmit, false);
+  await assert.rejects(submit(), errorCode('TOPIC_REQUIRED'));
+
+  // Declaring a topic (pending, not approved) immediately unlocks submission and grading
+  await action(sv, 'topic', 'Đề tài nộp không cần GV duyệt');
+  assert.equal((await fresh()).topicReview?.status, 'pending');
+  assert.equal(enrollmentView(await snapshot(), c, await fresh(), sv).topicPermissions?.canSubmit, true);
+
+  await submit();
+  assert.equal(enrollmentView(await snapshot(), c, await fresh(), alpha).topicPermissions?.canGradeSubmitted, true);
+
+  // Changing topic after submission still requires resubmission before nonzero grading
+  await action(sv, 'topic', 'Đề tài chỉnh sửa sau nộp');
+  assert.equal(enrollmentView(await snapshot(), c, await fresh(), sv).topicPermissions?.requiresResubmission, true);
+  assert.equal(enrollmentView(await snapshot(), c, await fresh(), alpha).topicPermissions?.canGradeSubmitted, false);
+  await assert.rejects(mark(8), errorCode('TOPIC_SUBMISSION_REQUIRED'));
+
+  // Re-submitting on the new topic version unlocks grading again (still pending)
+  await submit(true);
+  assert.equal(enrollmentView(await snapshot(), c, await fresh(), alpha).topicPermissions?.canGradeSubmitted, true);
+  await mark(8.5, 'Chấm khi không yêu cầu duyệt đề tài');
+  assert.equal((await fresh()).evaluations[currentVersion(await fresh()).id]?.advisor?.score, 8.5);
+
+  // Turning the setting off restores strict approval checks
+  await settings({ allowSubmitWithoutTopicApproval: false });
+  assert.equal(enrollmentView(await snapshot(), c, await fresh(), alpha).topicPermissions?.canGradeSubmitted, false);
 });

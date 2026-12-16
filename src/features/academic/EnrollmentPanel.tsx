@@ -81,6 +81,7 @@ export function EnrollmentPanel({
   const admin = user.role === 'admin';
   const owner = user.role === 'student' && user.email === e.email;
   const project = c.group === 'project';
+  const allowSubmitWithoutTopicApproval = project && Boolean(c.settings.allowSubmitWithoutTopicApproval);
   const readOnly = c.status !== 'active' || e.status === 'withdrawn' || c.legacy;
   const showReport = ['all', 'reports', 'grades'].includes(mode);
   const showProfile = ['all', 'profile', 'assignments'].includes(mode);
@@ -90,7 +91,7 @@ export function EnrollmentPanel({
   // For students in project: select stage based on progression
   const initialStage = () => {
     if (['complete', 'locked'].includes(e.gradeStatus)) return 'grade';
-    if (e.topicReview?.status === 'approved') return 'submission';
+    if (e.topicReview?.status === 'approved' || (allowSubmitWithoutTopicApproval && Boolean(e.topic.trim()))) return 'submission';
     return 'topic';
   };
   const [activeStage, setActiveStage] = useState<'topic' | 'submission' | 'grade'>(initialStage);
@@ -284,9 +285,13 @@ export function EnrollmentPanel({
       id: 'topic' as const,
       step: '1',
       title: 'Đề tài',
-      isDone: e.topicReview?.status === 'approved',
-      status: e.topicReview?.status === 'approved' ? 'Đã duyệt' : e.topic ? 'Chờ duyệt' : 'Chưa đăng ký',
-      variant: (e.topicReview?.status === 'approved' ? 'success' : e.topic ? 'warning' : 'neutral') as any,
+      isDone: e.topicReview?.status === 'approved' || (allowSubmitWithoutTopicApproval && Boolean(e.topic.trim())),
+      status: e.topicReview?.status === 'approved'
+        ? 'Đã duyệt'
+        : e.topic
+        ? (allowSubmitWithoutTopicApproval ? 'Đã khai báo' : 'Chờ duyệt')
+        : 'Chưa đăng ký',
+      variant: (e.topicReview?.status === 'approved' || (allowSubmitWithoutTopicApproval && Boolean(e.topic.trim())) ? 'success' : e.topic ? 'warning' : 'neutral') as any,
     },
     {
       id: 'submission' as const,
@@ -655,7 +660,11 @@ export function EnrollmentPanel({
                 <ChevronDown size={14} className="text-slate-400 group-open:rotate-180 transition-transform" />
               </summary>
               <div className="mt-3 pt-3 border-t border-slate-100 text-xs text-slate-600 leading-relaxed max-h-72 overflow-y-auto pr-1 space-y-2">
-                <p>• Sinh viên cần thống nhất và được Giảng viên hướng dẫn duyệt tên đề tài trước khi nộp bài.</p>
+                <p>
+                  {allowSubmitWithoutTopicApproval
+                    ? '• Sinh viên cần khai báo tên đề tài trước khi nộp bài (Khoa đang mở chế độ cho phép nộp bài ngay mà không cần chờ GVHD duyệt đề tài).'
+                    : '• Sinh viên cần thống nhất và được Giảng viên hướng dẫn duyệt tên đề tài trước khi nộp bài.'}
+                </p>
                 <p>• Bộ bài nộp đầy đủ gồm 3 thành phần: Báo cáo PDF (tối đa 10 MB), link Google Drive slide thuyết trình, link Google Drive video demo sản phẩm.</p>
                 <p>• Sinh viên cần mở quyền xem (Viewer) cho cả hai đường dẫn Google Drive trước khi xác nhận nộp bài để GVHD và GVNX có thể truy cập.</p>
               </div>
@@ -722,8 +731,12 @@ export function EnrollmentPanel({
                     </p>
                   </div>
                   <div>
-                    <Badge variant={e.topicReview?.status === 'approved' ? 'success' : e.topic ? 'warning' : 'neutral'} size="md">
-                      {e.topicReview?.status === 'approved' ? 'Đã duyệt đề tài' : e.topic ? 'Chờ GVHD duyệt' : 'Chưa đăng ký'}
+                    <Badge variant={e.topicReview?.status === 'approved' || (allowSubmitWithoutTopicApproval && Boolean(e.topic.trim())) ? 'success' : e.topic ? 'warning' : 'neutral'} size="md">
+                      {e.topicReview?.status === 'approved'
+                        ? 'Đã duyệt đề tài'
+                        : e.topic
+                        ? (allowSubmitWithoutTopicApproval ? 'Đã khai báo' : 'Chờ GVHD duyệt')
+                        : 'Chưa đăng ký'}
                     </Badge>
                   </div>
                 </div>
@@ -751,7 +764,7 @@ export function EnrollmentPanel({
                 )}
 
                 {/* Topic Component (contains region 'Đề tài') */}
-                <ProjectTopic enrollment={e} owner={owner} admin={admin} busy={busy} post={post} embedded />
+                <ProjectTopic enrollment={e} owner={owner} admin={admin} busy={busy} post={post} embedded allowSubmitWithoutTopicApproval={allowSubmitWithoutTopicApproval} />
 
                 {e.reviewComment && (
                   <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900">
@@ -773,7 +786,17 @@ export function EnrollmentPanel({
                   </div>
                 </div>
 
-                {e.topicReview?.status !== 'approved' && (
+                {allowSubmitWithoutTopicApproval ? (
+                  !e.topic.trim() ? (
+                    <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed font-medium">
+                      <strong>Chưa thể nộp bài:</strong> Bạn cần nhập và lưu tên đề tài ở bước 1 trước khi tải lên bộ bài nộp.
+                    </div>
+                  ) : e.topicReview?.status !== 'approved' ? (
+                    <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 text-xs text-blue-900 leading-relaxed">
+                      <strong>Cho phép nộp bài trực tiếp:</strong> Đề tài đã được khai báo; Khoa đang cho phép nộp bài ngay mà không cần chờ GVHD duyệt đề tài trước.
+                    </div>
+                  ) : null
+                ) : e.topicReview?.status !== 'approved' && (
                   <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed font-medium">
                     <strong>Chưa thể nộp bài:</strong> Bạn cần gửi tên đề tài và được Giảng viên hướng dẫn chính phê duyệt trước khi có thể tải lên bộ bài nộp.
                   </div>

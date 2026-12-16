@@ -9,7 +9,9 @@ export function isPrimaryAdvisor(s: Snapshot, e: CourseEnrollment, actor: Authen
   return !!lecturer && e.assignments.some(a => a.role === 'primary' && a.lecturerId === lecturer.id);
 }
 export const advisorTopicWindow = (c: AcademicClass) => inWindow(c.settings.topicOpenAt, c.settings.gradingCloseAt);
-export const topicSubmissionCurrent = (e: CourseEnrollment) => e.topicReview?.status === 'approved' && currentVersion(e).topicVersion === e.topicReview.version;
+export const topicSubmissionCurrent = (e: CourseEnrollment, c?: AcademicClass) =>
+  (c?.settings.allowSubmitWithoutTopicApproval ? Boolean(e.topic.trim()) : e.topicReview?.status === 'approved')
+  && currentVersion(e).topicVersion === e.topicReview?.version;
 export const topicNeedsResubmission = (e: CourseEnrollment) => e.versions.some(v => v.state === 'submitted') && currentVersion(e).topicVersion !== e.topicReview?.version;
 export function changeTopic(e: CourseEnrollment, title: string) {
   if (title === e.topic) return false;
@@ -53,6 +55,27 @@ export function topicPermissions(s: Snapshot, c: AcademicClass, e: CourseEnrollm
   const owner = actor.role === 'student' && actor.email === e.email;
   const studentWindow = inWindow(c.settings.topicOpenAt, c.settings.topicCloseAt) || !!e.reopenUntil && Date.now() <= Date.parse(e.reopenUntil);
   const submissionWindow = inWindow(c.settings.submissionOpenAt, c.settings.submissionCloseAt) || !!e.reopenUntil && Date.now() <= Date.parse(e.reopenUntil) || hasTopicSubmissionExtension(c, e);
-  const reason = !writable ? 'Hồ sơ hiện chỉ xem.' : !unlocked ? 'Bài đã bắt đầu chấm hoặc điểm đã khóa; cần Khoa mở lại.' : e.topicReview?.status !== 'approved' ? !e.topic.trim() ? 'Cần gửi đề tài và được GVHD chính duyệt trước khi nộp bài.' : 'Đề tài đang Pending; cần GVHD chính duyệt trước khi nộp bài.' : !submissionWindow ? 'Chưa đến thời gian nộp hoặc đã hết hạn nộp bài.' : '';
-  return { canEdit: writable && unlocked && (primary ? advisorTopicWindow(c) : (owner || actor.role === 'admin') && studentWindow), canApprove: writable && unlocked && primary && advisorTopicWindow(c) && !!e.topic.trim() && e.topicReview?.status === 'pending', canSubmit: owner && !reason, submissionBlockReason: reason, requiresResubmission: topicNeedsResubmission(e), canGradeSubmitted: e.topicReview?.status === 'approved' && currentVersion(e).state === 'submitted' && topicSubmissionCurrent(e) };
+  const allowWithoutApproval = Boolean(c.settings.allowSubmitWithoutTopicApproval);
+  const topicReadyForSubmit = allowWithoutApproval ? Boolean(e.topic.trim()) : e.topicReview?.status === 'approved';
+  const reason = !writable
+    ? 'Hồ sơ hiện chỉ xem.'
+    : !unlocked
+    ? 'Bài đã bắt đầu chấm hoặc điểm đã khóa; cần Khoa mở lại.'
+    : !topicReadyForSubmit
+    ? allowWithoutApproval
+      ? 'Cần khai tên đề tài trước khi nộp bài.'
+      : !e.topic.trim()
+      ? 'Cần gửi đề tài và được GVHD chính duyệt trước khi nộp bài.'
+      : 'Đề tài đang Pending; cần GVHD chính duyệt trước khi nộp bài.'
+    : !submissionWindow
+    ? 'Chưa đến thời gian nộp hoặc đã hết hạn nộp bài.'
+    : '';
+  return {
+    canEdit: writable && unlocked && (primary ? advisorTopicWindow(c) : (owner || actor.role === 'admin') && studentWindow),
+    canApprove: writable && unlocked && primary && advisorTopicWindow(c) && !!e.topic.trim() && e.topicReview?.status === 'pending',
+    canSubmit: owner && !reason,
+    submissionBlockReason: reason,
+    requiresResubmission: topicNeedsResubmission(e),
+    canGradeSubmitted: currentVersion(e).state === 'submitted' && topicSubmissionCurrent(e, c),
+  };
 }

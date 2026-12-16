@@ -819,7 +819,7 @@ test('settings only edit operational fields; dedicated content editors occur onc
   const saved:any[]=[];page.on('request',r=>{if(r.method()==='PUT'&&r.url().endsWith(`/campaigns/${campaign}/settings`))saved.push(r.postDataJSON());});
   await page.goto(`/#/campaigns/${campaign}?tab=settings`);await expect(page.getByRole('heading',{name:'Thiết lập',exact:true})).toBeVisible();await expect(page.locator('textarea')).toHaveCount(0);await expect(page.locator('input[type=file]')).toHaveCount(0);await expect(page.locator('input[type=datetime-local]')).toHaveCount(6);
   await expect(page.getByLabel('Khai đề tài — Đóng lúc',{exact:true})).toHaveValue('2099-12-20T23:59:59');
-  await page.getByRole('button',{name:'Lưu thiết lập nhóm môn',exact:true}).click();await expect.poll(()=>saved.length).toBe(1);expect(saved[0].settings.topicCloseAt).toBe(until);expect(Object.keys(saved[0].settings).sort()).toEqual(['topicOpenAt','topicCloseAt','submissionOpenAt','submissionCloseAt','gradingOpenAt','gradingCloseAt','notifyOnCompletion','publishGradesToStudents'].sort());
+  await page.getByRole('button',{name:'Lưu thiết lập nhóm môn',exact:true}).click();await expect.poll(()=>saved.length).toBe(1);expect(saved[0].settings.topicCloseAt).toBe(until);expect(Object.keys(saved[0].settings).sort()).toEqual(['topicOpenAt','topicCloseAt','submissionOpenAt','submissionCloseAt','gradingOpenAt','gradingCloseAt','allowSubmitWithoutTopicApproval','notifyOnCompletion','publishGradesToStudents'].sort());
   const after=await(await context.request.get(`${previewOrigin}/api/campaigns/${campaign}`,{headers})).json();for(const field of ['plan','studentGuide','lecturerGuide','studentFaq','lecturerFaq'])expect(after.campaign.settings[field]).toBe(meta.campaign.settings[field]);
   await page.screenshot({path:`${screenshots}/settings-no-duplicate-desktop.png`,fullPage:true});
   const links=page.getByRole('region',{name:'Các trang biên tập nội dung'});await links.getByRole('button',{name:'Cài đặt Kế hoạch',exact:true}).click();await expect(page.locator('textarea')).toHaveCount(1);await expect(page.locator('input[type=file]')).toHaveCount(1);await expect(page.getByRole('button',{name:'Lưu kế hoạch',exact:true})).toHaveCount(1);
@@ -908,5 +908,66 @@ test('student Drive sharing check hard-blocks private links and lecturers previe
   expect([...svSession.errors,...lecSession.errors,...adminSession.errors]).toEqual([]);
  }finally{
   await Promise.all([svSession.context.close(),lecSession.context.close(),adminSession.context.close()]);
+ }
+});
+
+test('campaign toggle allows project students to submit and lecturers to grade without advisor topic approval',async({browser})=>{
+ const adminSession=await session(browser,'admin'),svSession=await session(browser,'student'),lecSession=await session(browser,'lecturer');
+ const c=adminSession.classes.find(x=>x.courseCode==='INT3131')!,adminHeaders={Authorization:'Bearer '+adminSession.token};
+ try{
+  // Prepare a clean unlocked record for student 24020001 in INT3131
+  const own=await(await svSession.context.request.get(`${previewOrigin}/api/campaigns/${c.campaignId}/enrollments?classId=${c.id}`,{headers:{Authorization:'Bearer '+svSession.token}})).json();
+  let rec=own.items[0];
+  if(rec.lockedAt){
+   const unlocked=await adminSession.context.request.put(`${previewOrigin}/api/admin/enrollments/${rec.id}/grade-lock`,{headers:adminHeaders,data:{expectedRevision:rec.revision,locked:false,reason:'Chuẩn bị kiểm thử'}});
+   if(unlocked.status()===200)rec=await unlocked.json();
+  }
+  if(rec.submissionLockedAt){
+   const reopened=await adminSession.context.request.post(`${previewOrigin}/api/admin/enrollments/${rec.id}/submission/reopen`,{headers:adminHeaders,data:{expectedRevision:rec.revision,submissionUntil:'2099-01-01T00:00:00Z',reason:'Chuẩn bị kiểm thử'}});
+   if(reopened.status()===200)rec=await reopened.json();
+  }
+
+  // Admin enables allowSubmitWithoutTopicApproval in campaign settings
+  await adminSession.page.goto(`/#/campaigns/${c.campaignId}?tab=settings`);
+  const toggle=adminSession.page.getByLabel('Cho phép sinh viên nộp bài không cần GVHD duyệt đề tài',{exact:true});
+  await expect(toggle).not.toBeChecked();
+  await toggle.check({force:true});
+  await adminSession.page.getByRole('button',{name:'Lưu thiết lập nhóm môn',exact:true}).click();
+  await expect(toggle).toBeChecked();
+
+  // Student edits topic (becomes pending, NOT approved) and immediately submits
+  await svSession.page.goto(`/#/campaigns/${c.campaignId}?tab=students&enrollmentId=${rec.id}`);
+  await svSession.page.getByRole('button',{name:/^1?\s*Đề tài/}).click();
+  if(await svSession.page.getByRole('button',{name:'Đổi tên đề tài',exact:true}).count()){
+   await svSession.page.getByRole('button',{name:'Đổi tên đề tài',exact:true}).click();
+  }
+  await svSession.page.getByRole('textbox',{name:'Tên đề tài',exact:true}).fill('Đề tài nộp trực tiếp không cần duyệt');
+  await svSession.page.getByRole('button',{name:'Lưu tên đề tài',exact:true}).click();
+  await expect(svSession.page.getByText('Đã lưu thành công.',{exact:false})).toBeVisible();
+
+  await svSession.page.getByRole('button',{name:/Nộp báo cáo/}).click();
+  await expect(svSession.page.getByText('Cho phép nộp bài trực tiếp:',{exact:false})).toBeVisible();
+  await expect(svSession.page.locator('input[name=pdf]')).toBeEnabled();
+  await svSession.page.locator('input[name=pdf]').setInputFiles({name:'direct-submit.pdf',mimeType:'application/pdf',buffer:pdf()});
+  await svSession.page.getByRole('textbox',{name:'Link Google Drive slide',exact:true}).fill('https://docs.google.com/presentation/d/direct-slide/edit');
+  await svSession.page.getByRole('textbox',{name:'Link Google Drive video demo',exact:true}).fill('https://drive.google.com/file/d/direct-demo/view');
+  await svSession.page.getByRole('button',{name:'Xác nhận nộp bài',exact:true}).click();
+  await expect(svSession.page.getByText('Đã lưu thành công.',{exact:false})).toBeVisible();
+
+  // Lecturer can grade non-zero directly even though topicReview is still pending
+  await lecSession.page.goto(`/#/campaigns/${c.campaignId}?tab=grades&classId=${c.id}`);
+  await lecSession.page.getByRole('row').filter({hasText:'24020001'}).getByRole('button',{name:'Sinh viên An',exact:true}).click();
+  await expect(lecSession.page.getByRole('spinbutton',{name:'Điểm GVHD',exact:true})).toHaveAttribute('max','10');
+  await lecSession.page.getByRole('spinbutton',{name:'Điểm GVHD',exact:true}).fill('8.6');
+  await lecSession.page.getByRole('textbox',{name:'Nhận xét chấm điểm',exact:true}).fill('Chấm hợp lệ khi không cần duyệt đề tài');
+  await lecSession.page.getByRole('button',{name:'Lưu điểm',exact:true}).click();
+  await expect(lecSession.page.getByText('Đã lưu điểm về Khoa.',{exact:false})).toBeVisible();
+
+  expect([...adminSession.errors,...svSession.errors,...lecSession.errors]).toEqual([]);
+ }finally{
+  // Restore default strict setting in fixture
+  const meta=await(await adminSession.context.request.get(`${previewOrigin}/api/campaigns/${c.campaignId}`,{headers:adminHeaders})).json();
+  await adminSession.context.request.put(`${previewOrigin}/api/admin/campaigns/${c.campaignId}/settings`,{headers:adminHeaders,data:{expectedRevision:meta.campaign.revision,settings:{allowSubmitWithoutTopicApproval:false}}});
+  await Promise.all([adminSession.context.close(),svSession.context.close(),lecSession.context.close()]);
  }
 });

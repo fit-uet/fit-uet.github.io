@@ -82,6 +82,7 @@ export function CampaignSettingsPanel({ token, c, run, busy }: { token: string; 
             }
           }
           if (c.group === 'internship') settings.allowedCohorts = String(f.get('allowedCohorts') || '');
+          if (c.group === 'project') settings.allowSubmitWithoutTopicApproval = f.get('allowSubmitWithoutTopicApproval') === 'on';
           settings.notifyOnCompletion = f.get('notifyOnCompletion') === 'on';
           settings.publishGradesToStudents = f.get('publishGradesToStudents') === 'on';
           run(() => academicApi(token, `/api/admin/campaigns/${c.id}/settings`, 'PUT', { expectedRevision: c.revision, settings }));
@@ -136,6 +137,38 @@ export function CampaignSettingsPanel({ token, c, run, busy }: { token: string; 
             <FormField label="Các khóa được phép tự tham gia (phân cách bằng dấu phẩy)">
               <input className={academicInput} name="allowedCohorts" defaultValue={c.settings.allowedCohorts} placeholder="Ví dụ: K66, K67, QH-2023..." />
             </FormField>
+          )}
+
+          {c.group === 'project' && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between p-4 bg-slate-50/70 border border-slate-200/90 rounded-xl gap-3">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-slate-800">
+                    Cho phép sinh viên nộp bài không cần GVHD duyệt đề tài
+                  </span>
+                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                    c.settings.allowSubmitWithoutTopicApproval
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-slate-100 text-slate-600 border-slate-200'
+                  }`}>
+                    {c.settings.allowSubmitWithoutTopicApproval ? 'Đang bật' : 'Đang tắt (mặc định)'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  Mặc định tắt: sinh viên phải được GVHD chính duyệt tên đề tài trước khi nộp bài. Khi bật, sinh viên chỉ cần khai báo tên đề tài là có thể nộp bài ngay và giảng viên vẫn chấm điểm bình thường.
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  name="allowSubmitWithoutTopicApproval"
+                  aria-label="Cho phép sinh viên nộp bài không cần GVHD duyệt đề tài"
+                  defaultChecked={Boolean(c.settings.allowSubmitWithoutTopicApproval)}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#034ea1]"></div>
+              </label>
+            </div>
           )}
 
           {/* Nút bật/tắt cho phép sinh viên xem điểm số (mặc định tắt) */}

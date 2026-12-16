@@ -11,6 +11,7 @@ export function ProjectTopic({
   busy,
   post,
   embedded = false,
+  allowSubmitWithoutTopicApproval = false,
 }: {
   enrollment: EnrollmentView;
   owner: boolean;
@@ -18,6 +19,7 @@ export function ProjectTopic({
   busy: boolean;
   post: (path: string, body: any, method?: string) => Promise<boolean>;
   embedded?: boolean;
+  allowSubmitWithoutTopicApproval?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const permissions = e.topicPermissions;
@@ -107,7 +109,7 @@ export function ProjectTopic({
                 className="px-5 py-2.5 bg-[#034ea1] hover:bg-[#023a7a] text-white rounded-xl text-xs font-bold shadow-xs transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {primary ? <CheckCircle2 size={14} /> : <Send size={14} />}
-                {primary ? 'Lưu & Duyệt' : owner ? 'Gửi GVHD duyệt' : 'Lưu & Gửi duyệt'}
+                {primary ? 'Lưu & Duyệt' : owner ? (allowSubmitWithoutTopicApproval ? 'Lưu tên đề tài' : 'Gửi GVHD duyệt') : 'Lưu & Gửi duyệt'}
               </button>
             </div>
           </div>
@@ -144,12 +146,16 @@ export function ProjectTopic({
                 <CheckCircle2 size={14} className="text-emerald-600" /> Được duyệt bởi <strong>{e.topicReview.approvedByName}</strong> lúc {date(e.topicReview.approvedAt)}
               </span>
             ) : e.topic ? (
-              <span className="text-amber-700 flex items-center gap-1.5">
-                <Clock size={14} className="text-amber-600" /> Đang chờ GVHD chính xem xét và thông qua
+              <span className={allowSubmitWithoutTopicApproval ? 'text-emerald-700 flex items-center gap-1.5' : 'text-amber-700 flex items-center gap-1.5'}>
+                {allowSubmitWithoutTopicApproval
+                  ? <><CheckCircle2 size={14} className="text-emerald-600" /> Đã lưu tên đề tài (có thể nộp bài ngay mà không cần chờ GVHD duyệt)</>
+                  : <><Clock size={14} className="text-amber-600" /> Đang chờ GVHD chính xem xét và thông qua</>}
               </span>
             ) : (
               <span className="text-slate-400 italic">
-                Vui lòng điền và gửi tên đề tài để GVHD phê duyệt trước khi nộp bài
+                {allowSubmitWithoutTopicApproval
+                  ? 'Vui lòng điền và lưu tên đề tài trước khi nộp bài'
+                  : 'Vui lòng điền và gửi tên đề tài để GVHD phê duyệt trước khi nộp bài'}
               </span>
             )}
 

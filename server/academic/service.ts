@@ -150,8 +150,9 @@ export function applyGrade(s: Snapshot, c: AcademicClass, e: CourseEnrollment, a
     const value = score(input.score); const comment = text(input.comment);
     if ((!value || v.state !== 'submitted') && !comment) fail(422, 'COMMENT_REQUIRED', 'Cần ghi lý do cho điểm 0 hoặc chưa có bài nộp.');
     if (v.state !== 'submitted' && value !== 0) fail(422, 'SUBMISSION_REQUIRED', 'Chưa có bộ bài đầy đủ; chỉ chấp nhận 0 điểm kèm lý do.');
-    if (value !== 0 && (!topicSubmissionCurrent(e) || v.state !== 'submitted')) fail(422, 'TOPIC_SUBMISSION_REQUIRED', 'Cần đề tài đã duyệt và bộ bài nộp theo đúng phiên bản đề tài; chỉ chấp nhận 0 điểm kèm lý do khi chưa đủ.');
-    if ((!topicSubmissionCurrent(e) || v.state !== 'submitted') && !comment) fail(422, 'COMMENT_REQUIRED', 'Cần ghi lý do điểm 0 khi chưa có bài hợp lệ theo đề tài đã duyệt.');
+    const submissionValid = v.state === 'submitted' && topicSubmissionCurrent(e, c);
+    if (value !== 0 && !submissionValid) fail(422, 'TOPIC_SUBMISSION_REQUIRED', c.settings.allowSubmitWithoutTopicApproval ? 'Cần khai đề tài và bộ bài nộp theo đúng phiên bản đề tài hiện tại; chỉ chấp nhận 0 điểm kèm lý do khi chưa đủ.' : 'Cần đề tài đã duyệt và bộ bài nộp theo đúng phiên bản đề tài; chỉ chấp nhận 0 điểm kèm lý do khi chưa đủ.');
+    if (!submissionValid && !comment) fail(422, 'COMMENT_REQUIRED', c.settings.allowSubmitWithoutTopicApproval ? 'Cần ghi lý do điểm 0 khi chưa có bài nộp hợp lệ theo đề tài hiện tại.' : 'Cần ghi lý do điểm 0 khi chưa có bài hợp lệ theo đề tài đã duyệt.');
     const pair = e.evaluations[v.id] ||= {};
     pair[role] = { score: value, comment, lecturerId: l.id, assignmentId: assignment.id, submittedAt: pair[role]?.submittedAt || now(), updatedAt: now() };
     e.submissionLockedAt ||= now();

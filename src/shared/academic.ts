@@ -34,6 +34,7 @@ export interface ClassSettings {
   registrationRules: string;
   allowedCohorts: string; notifyOnCompletion: boolean;
   publishGradesToStudents: boolean;
+  allowSubmitWithoutTopicApproval: boolean;
 }
 export const EMPTY_CLASS_SETTINGS: ClassSettings = {
   topicOpenAt: '', topicCloseAt: '', submissionOpenAt: '', submissionCloseAt: '',
@@ -41,6 +42,7 @@ export const EMPTY_CLASS_SETTINGS: ClassSettings = {
   confirmationOpenAt: '', confirmationCloseAt: '', advisorRequestOpenAt: '', advisorRequestCloseAt: '', plan: '', studentGuide: '', lecturerGuide: '',
   studentFaq: '', lecturerFaq: '', registrationRules: '', allowedCohorts: 'K66,K67,K68', notifyOnCompletion: true,
   publishGradesToStudents: false,
+  allowSubmitWithoutTopicApproval: false,
 };
 export interface AcademicClass {
   campaignId: string;

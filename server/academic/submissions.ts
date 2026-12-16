@@ -26,7 +26,7 @@ export async function submitBundle(actor: AuthenticatedUser, enrollmentId: strin
   const project = course(c).group === 'project';
   if (e.lockedAt || project && (e.submissionLockedAt || hasGrade(e))) fail(409, 'SUBMISSION_LOCKED', 'Bài đã bắt đầu chấm hoặc điểm đã khóa; cần Khoa mở lại.');
   if (project && !e.topic.trim()) fail(422, 'TOPIC_REQUIRED', 'Cần khai tên đề tài trước khi nộp.');
-  if (project && e.topicReview?.status !== 'approved') fail(409, 'TOPIC_PENDING', 'Cần GVHD chính duyệt đề tài trước khi nộp bài.');
+  if (project && !c.settings.allowSubmitWithoutTopicApproval && e.topicReview?.status !== 'approved') fail(409, 'TOPIC_PENDING', 'Cần GVHD chính duyệt đề tài trước khi nộp bài.');
   const slidesUrl = project ? driveUrl(input.slidesUrl) : '';
   const demoUrl = project ? driveUrl(input.demoUrl) : '';
   let reference: SubmissionVersion | undefined;
@@ -54,7 +54,7 @@ export async function submitBundle(actor: AuthenticatedUser, enrollmentId: strin
     ...(demoName ? { demoName } : {}),
     ...(driveCheckedAt ? { driveCheckedAt } : {}),
     state: 'submitted', createdAt: now(), submittedAt: now(),
-    ...(project ? { topicVersion: e.topicReview!.version } : {}),
+    ...(project ? { topicVersion: e.topicReview?.version ?? 0 } : {}),
   };
   let uploadedKey: string | null = null;
   try {
