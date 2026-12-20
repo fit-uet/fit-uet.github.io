@@ -86,3 +86,15 @@ test('campaign navigation displays non-icon features horizontally on desktop and
  const old=projectListQuery(new URLSearchParams('tab=students&panel=grades&enrollmentId=A'));assert.equal(old.get('tab'),'grades');assert.equal(old.get('enrollmentId'),'A');
  for(const tab of ['assignments','reports'])assert.equal(projectListQuery(new URLSearchParams('tab='+tab)).get('tab'),'students');
  });
+
+test('isoLocal formats datetime-local values with or without seconds into valid +07:00 timestamps', async () => {
+  const { isoLocal } = await import('../../src/features/academic/form');
+  assert.equal(isoLocal(''), '');
+  assert.equal(isoLocal(null), '');
+  assert.equal(isoLocal('2026-12-21T23:59'), '2026-12-21T23:59:00+07:00');
+  assert.equal(isoLocal('2026-12-21T23:59:59'), '2026-12-21T23:59:59+07:00');
+  assert.equal(isoLocal('2026-12-21T23:59:59.500'), '2026-12-21T23:59:59.500+07:00');
+  assert.equal(isoLocal('2026-12-21T16:59:59.000Z'), '2026-12-21T16:59:59.000Z');
+  assert.equal(isoLocal('2026-12-21T23:59:59+07:00'), '2026-12-21T23:59:59+07:00');
+  assert.ok(Number.isFinite(Date.parse(isoLocal('2026-12-21T23:59:59'))));
+});
