@@ -1,5 +1,5 @@
 import {lazy,Suspense,useEffect,useMemo,useRef,useState} from 'react';
-import {AlertCircle} from 'lucide-react';
+import {AlertCircle,ClipboardCheck,FileText} from 'lucide-react';
 import {Button,FormField,toast} from '../../shared/ui';
 import {TOPIC_STATUS_NAMES} from '../../shared/academic';
 import type {ProjectPatch} from '../../../server/academic/projectList';
@@ -313,7 +313,50 @@ export function ProjectStudentList({token,page,refresh,importAction}:{token:stri
         </div>
       )}{admin&&writable&&!e.submissionLockedAt&&!e.lockedAt&&(isEditing(e.id,'assignments')?rowActions(e,'assignments'):<button type="button" className="text-[#034ea1] underline disabled:opacity-50" disabled={busy} aria-label={`Sửa phân công ${e.studentId}`} onClick={()=>start(e,'assignments')}>Sửa phân công</button>)}</td>
       <td className="min-w-32 p-3 align-top">{names(e,'reviewer')}</td>
-      <td className="min-w-40 p-3 align-top space-y-2"><RecordBadge tone={e.needsRevision||e.topicPermissions?.requiresResubmission?'warning':v.state==='submitted'?'success':'neutral'}>{e.needsRevision||e.topicPermissions?.requiresResubmission?'Cần nộp lại':v.state==='submitted'?'Đã nộp':'Chưa nộp đủ'}</RecordBadge>{v.objectKey&&<button type="button" className="block text-[#034ea1] underline cursor-pointer" onClick={()=>setPdf({id:e.id,tab:'pdf'})}>Xem PDF</button>}<div className="flex flex-wrap gap-3">{v.slidesUrl&&<button type="button" className="text-[#034ea1] underline cursor-pointer" onClick={()=>setPdf({id:e.id,tab:'slides'})}>Xem Slide</button>}{v.demoUrl&&<button type="button" className="text-[#034ea1] underline cursor-pointer" onClick={()=>setPdf({id:e.id,tab:'demo'})}>Xem Video</button>}</div>{writable&&!e.lockedAt&&(admin||e.myAssignment.some(r=>r!=='co'))&&<details open={isEditing(e.id,'review')}><summary className="cursor-pointer text-[#034ea1]" onClick={ev=>{ev.preventDefault();if(!busy)toggle(e.id,'review');}}>Yêu cầu sửa bài</summary><fieldset disabled={busy} className="mt-2 space-y-2"><label className="flex gap-1 my-2"><input type="checkbox" checked={draft?.patch.review?.needsRevision??e.needsRevision} onChange={ev=>mutate(e,'review',{needsRevision:ev.target.checked,comment:draft?.patch.review?.comment??e.reviewComment})}/>Cần sửa</label><textarea className={academicInput} aria-invalid={draft?.errorField==='review'} placeholder="Nội dung cần sửa và hướng dẫn cho sinh viên…" rows={3} aria-label={`Yêu cầu sửa ${e.studentId}`} value={draft?.patch.review?.comment??e.reviewComment} onChange={ev=>mutate(e,'review',{needsRevision:draft?.patch.review?.needsRevision??e.needsRevision,comment:ev.target.value})}/></fieldset>{rowActions(e,'review')}</details>}</td>
+      {(() => {
+        const canGradeRow = e.myAssignment.some(r => r === 'primary' || r === 'reviewer');
+        const hasAnySubmission = Boolean(v.objectKey || v.slidesUrl || v.demoUrl);
+        const showPartialBreakdown = v.state !== 'submitted' && hasAnySubmission;
+        const initialTab = v.objectKey ? 'pdf' : v.slidesUrl ? 'slides' : v.demoUrl ? 'demo' : 'pdf';
+        return (
+          <td className="min-w-40 p-3 align-top space-y-1.5">
+            <RecordBadge tone={e.needsRevision || e.topicPermissions?.requiresResubmission ? 'warning' : v.state === 'submitted' ? 'success' : 'neutral'}>
+              {e.needsRevision || e.topicPermissions?.requiresResubmission ? 'Cần nộp lại' : v.state === 'submitted' ? 'Đã nộp' : 'Chưa nộp đủ'}
+            </RecordBadge>
+            {showPartialBreakdown && (
+              <div className="flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
+                <span className={v.objectKey ? 'text-emerald-700 font-medium' : 'text-slate-400'}>PDF {v.objectKey ? '✓' : '—'}</span>
+                <span aria-hidden="true">·</span>
+                <span className={v.slidesUrl ? 'text-emerald-700 font-medium' : 'text-slate-400'}>Slide {v.slidesUrl ? '✓' : '—'}</span>
+                <span aria-hidden="true">·</span>
+                <span className={v.demoUrl ? 'text-emerald-700 font-medium' : 'text-slate-400'}>Video {v.demoUrl ? '✓' : '—'}</span>
+              </div>
+            )}
+            {(canGradeRow || hasAnySubmission) && (
+              <div className="pt-0.5">
+                <Button
+                  size="sm"
+                  variant={canGradeRow ? 'tinted' : 'secondary'}
+                  leadingIcon={canGradeRow ? <ClipboardCheck size={13} /> : <FileText size={13} />}
+                  onClick={() => setPdf({ id: e.id, tab: initialTab })}
+                >
+                  {canGradeRow ? 'Chấm điểm' : 'Xem bài nộp'}
+                </Button>
+              </div>
+            )}
+            {writable && !e.lockedAt && (admin || e.myAssignment.some(r => r !== 'co')) && (
+              <details open={isEditing(e.id, 'review')} className="pt-0.5">
+                <summary className="cursor-pointer text-[#034ea1] hover:underline" onClick={ev => { ev.preventDefault(); if (!busy) toggle(e.id, 'review'); }}>Yêu cầu sửa bài</summary>
+                <fieldset disabled={busy} className="mt-2 space-y-2">
+                  <label className="flex gap-1 my-2"><input type="checkbox" checked={draft?.patch.review?.needsRevision ?? e.needsRevision} onChange={ev => mutate(e, 'review', { needsRevision: ev.target.checked, comment: draft?.patch.review?.comment ?? e.reviewComment })} />Cần sửa</label>
+                  <textarea className={academicInput} aria-invalid={draft?.errorField === 'review'} placeholder="Nội dung cần sửa và hướng dẫn cho sinh viên…" rows={3} aria-label={`Yêu cầu sửa ${e.studentId}`} value={draft?.patch.review?.comment ?? e.reviewComment} onChange={ev => mutate(e, 'review', { needsRevision: draft?.patch.review?.needsRevision ?? e.needsRevision, comment: ev.target.value })} />
+                </fieldset>
+                {rowActions(e, 'review')}
+              </details>
+            )}
+          </td>
+        );
+      })()}
     </tr>;})}</tbody></table></div>{!page?<p role="status" className="p-8 text-center text-sm text-slate-500">Đang tải danh sách…</p>:!page.items.length?<p className="p-8 text-center text-slate-500">Không có sinh viên trong bộ lọc.</p>:null}<div className="border-t p-3 flex flex-wrap justify-between gap-2 text-xs text-slate-500"><span>{page?`${page.total} lần học · ${page.studentCount} sinh viên`:'Đang tải…'}</span><div className="flex items-center gap-2"><Button size="sm" disabled={!page||page.page<=1||busy} onClick={()=>editQuery({page:String(page!.page-1),enrollmentId:'',panel:''})}>Trước</Button><span>{page?.page||1}/{page?.totalPages||1}</span><Button size="sm" disabled={!page||page.page>=page.totalPages||busy} onClick={()=>editQuery({page:String(page!.page+1),enrollmentId:'',panel:''})}>Sau</Button></div></div></div>
     {adding&&<Suspense fallback={<p role="status">Đang mở form…</p>}><AddStudent token={token} close={()=>setAdding(false)} onAdded={async()=>{setAdding(false);await refresh();toast.success('Đã thêm sinh viên vào lớp.');}}/></Suspense>}
     {pdf&&<Suspense fallback={<p role="status">Đang mở báo cáo…</p>}><PdfDialog key={`${pdf.id}:${pdf.tab}`} token={token} id={pdf.id} initialTab={pdf.tab} refresh={refresh} close={()=>{setPdf(null);if(query.get('panel')==='reports')editQuery({enrollmentId:'',panel:''});}}/></Suspense>}
