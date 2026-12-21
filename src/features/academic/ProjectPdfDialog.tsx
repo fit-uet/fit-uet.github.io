@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { EnrollmentView } from '../../shared/academic';
 import { Button, FormField, toast } from '../../shared/ui';
 import { academicApi } from './client';
@@ -13,12 +13,20 @@ export function ProjectPdfDialog({
   token,
   id,
   initialTab = 'pdf',
+  hasPrev = false,
+  hasNext = false,
+  positionLabel,
+  onMove,
   refresh,
   close,
 }: {
   token: string;
   id: string;
   initialTab?: SubmissionMediaTab;
+  hasPrev?: boolean;
+  hasNext?: boolean;
+  positionLabel?: string;
+  onMove?: (direction: -1 | 1) => Promise<void> | void;
   refresh?: () => Promise<void>;
   close: () => void;
 }) {
@@ -28,6 +36,8 @@ export function ProjectPdfDialog({
   const [data, setData] = useState<EnrollmentView | null>(null);
   const [version, setVersion] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [moving, setMoving] = useState(false);
   const [score, setScore] = useState('');
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
@@ -54,11 +64,17 @@ export function ProjectPdfDialog({
 
   useEffect(() => {
     const a = new AbortController();
+    setLoading(true);
     setError('');
     academicApi<EnrollmentView>(token, `/api/enrollments/${id}`, 'GET', undefined, a.signal)
-      .then(install)
+      .then(e => {
+        if (!a.signal.aborted) install(e);
+      })
       .catch(e => {
         if (e.name !== 'AbortError') setError(e.message);
+      })
+      .finally(() => {
+        if (!a.signal.aborted) setLoading(false);
       });
     return () => a.abort();
   }, [token, id]);
@@ -70,9 +86,25 @@ export function ProjectPdfDialog({
   };
 
   const handleClose = () => {
-    if (busy || approving) return;
+    if (busy || approving || moving) return;
     if (dirty && !window.confirm('Bạn có điểm hoặc nhận xét chưa lưu. Đóng mà không lưu?')) return;
     close();
+  };
+
+  const handleMove = async (direction: -1 | 1, skipConfirm = false) => {
+    if (!onMove || busy || approving || loading || moving) return;
+    if (direction < 0 && !hasPrev) return;
+    if (direction > 0 && !hasNext) return;
+    if (!skipConfirm && dirty && !window.confirm('Bạn có điểm hoặc nhận xét chưa lưu. Chuyển sinh viên và bỏ thay đổi?')) return;
+    if (dirty) discard();
+    setMoving(true);
+    try {
+      await onMove(direction);
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể chuyển sang sinh viên khác.');
+    } finally {
+      setMoving(false);
+    }
   };
 
   const e = data;
@@ -86,16 +118,16 @@ export function ProjectPdfDialog({
   const inWindow = !c || ((!c.settings.gradingOpenAt || Date.now() >= Date.parse(c.settings.gradingOpenAt)) && (!c.settings.gradingCloseAt || Date.now() <= Date.parse(c.settings.gradingCloseAt)));
   const canGrade = !!e && !!role && writable && inWindow && !e.lockedAt && !historical;
 
-  const saveGrade = async () => {
-    if (!e || !role || !current || busy) return;
-    if (!dirty) return;
+  const saveGrade = async (): Promise<boolean> => {
+    if (!e || !role || !current || busy || loading || moving) return false;
+    if (!dirty) return true;
     if (score === '' || !Number.isFinite(Number(score)) || Number(score) < 0 || Number(score) > 10) {
       toast.warning('Nhập điểm trong khoảng 0–10.');
-      return;
+      return false;
     }
     if (Number(score) === 0 && !comment.trim()) {
       toast.warning('Điểm 0 cần nhận xét / lý do.');
-      return;
+      return false;
     }
     setBusy(true);
     try {
@@ -117,8 +149,10 @@ export function ProjectPdfDialog({
       } catch {
         toast.warning('Đã lưu điểm về Khoa. Chưa tải lại được danh sách; dùng Tải lại để cập nhật.');
       }
+      return true;
     } catch (err: any) {
       toast.error(err.message || 'Lưu điểm thất bại.');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -183,13 +217,48 @@ export function ProjectPdfDialog({
     </select>
   ) : null;
 
+  const headerActions = (
+    <div className="flex items-center gap-1.5 sm:gap-2">
+      {onMove && (
+        <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden">
+          <button
+            type="button"
+            aria-label="Sinh viên trước"
+            title="Sinh viên trước"
+            disabled={!hasPrev || busy || approving || loading || moving}
+            onClick={() => void handleMove(-1)}
+            className="inline-flex items-center justify-center w-7 h-7 text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-35 disabled:hover:bg-transparent cursor-pointer disabled:cursor-not-allowed transition-colors"
+          >
+            <ChevronLeft size={16} />
+          </button>
+          {positionLabel && (
+            <span className="px-2 text-[11px] font-semibold text-slate-600 tabular-nums border-x border-slate-200 leading-7 select-none">
+              {positionLabel}
+            </span>
+          )}
+          <button
+            type="button"
+            aria-label="Sinh viên tiếp"
+            title="Sinh viên tiếp"
+            disabled={!hasNext || busy || approving || loading || moving}
+            onClick={() => void handleMove(1)}
+            className="inline-flex items-center justify-center w-7 h-7 text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-35 disabled:hover:bg-transparent cursor-pointer disabled:cursor-not-allowed transition-colors"
+          >
+            <ChevronRight size={16} />
+          </button>
+        </div>
+      )}
+      {versionSelector}
+    </div>
+  );
+
   return (
     <EnrollmentDialog
       title={headerTitle}
       headerContent={headerContent}
-      actions={versionSelector}
+      actions={headerActions}
       close={handleClose}
-      busy={busy || approving}
+      busy={busy || approving || moving}
       fullHeight
     >
       {error ? (
@@ -306,7 +375,7 @@ export function ProjectPdfDialog({
                           : 'Sinh viên chưa có bộ bài nộp hợp lệ theo đề tài đã được duyệt. Trong trường hợp này, giảng viên chỉ có thể nhập điểm 0 kèm lý do cụ thể.'}
                       </p>
                     )}
-                    <fieldset disabled={!canGrade || busy || approving} className="space-y-3">
+                    <fieldset disabled={!canGrade || busy || approving || loading || moving} className="space-y-3">
                       <FormField label="Điểm (0–10)" required>
                         <input
                           aria-label={`Điểm ${role === 'advisor' ? 'GVHD' : 'GVNX'}`}
@@ -333,10 +402,21 @@ export function ProjectPdfDialog({
                       </FormField>
                     </fieldset>
                     <div className="flex flex-wrap gap-2">
-                      <Button type="submit" variant="primary" disabled={!canGrade || !dirty || busy || approving}>
+                      <Button type="submit" variant="primary" disabled={!canGrade || !dirty || busy || approving || loading || moving}>
                         {busy ? 'Đang lưu…' : 'Lưu điểm'}
                       </Button>
-                      <Button type="button" disabled={!dirty || busy} onClick={discard}>
+                      {onMove && hasNext && (
+                        <Button
+                          type="button"
+                          disabled={!canGrade || busy || approving || loading || moving}
+                          onClick={async () => {
+                            if (await saveGrade()) await handleMove(1, true);
+                          }}
+                        >
+                          Lưu & tiếp theo
+                        </Button>
+                      )}
+                      <Button type="button" disabled={!dirty || busy || loading || moving} onClick={discard}>
                         Hủy thay đổi
                       </Button>
                     </div>

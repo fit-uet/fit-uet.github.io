@@ -359,7 +359,66 @@ export function ProjectStudentList({token,page,refresh,importAction}:{token:stri
       })()}
     </tr>;})}</tbody></table></div>{!page?<p role="status" className="p-8 text-center text-sm text-slate-500">Đang tải danh sách…</p>:!page.items.length?<p className="p-8 text-center text-slate-500">Không có sinh viên trong bộ lọc.</p>:null}<div className="border-t p-3 flex flex-wrap justify-between gap-2 text-xs text-slate-500"><span>{page?`${page.total} lần học · ${page.studentCount} sinh viên`:'Đang tải…'}</span><div className="flex items-center gap-2"><Button size="sm" disabled={!page||page.page<=1||busy} onClick={()=>editQuery({page:String(page!.page-1),enrollmentId:'',panel:''})}>Trước</Button><span>{page?.page||1}/{page?.totalPages||1}</span><Button size="sm" disabled={!page||page.page>=page.totalPages||busy} onClick={()=>editQuery({page:String(page!.page+1),enrollmentId:'',panel:''})}>Sau</Button></div></div></div>
     {adding&&<Suspense fallback={<p role="status">Đang mở form…</p>}><AddStudent token={token} close={()=>setAdding(false)} onAdded={async()=>{setAdding(false);await refresh();toast.success('Đã thêm sinh viên vào lớp.');}}/></Suspense>}
-    {pdf&&<Suspense fallback={<p role="status">Đang mở báo cáo…</p>}><PdfDialog key={`${pdf.id}:${pdf.tab}`} token={token} id={pdf.id} initialTab={pdf.tab} refresh={refresh} close={()=>{setPdf(null);if(query.get('panel')==='reports')editQuery({enrollmentId:'',panel:''});}}/></Suspense>}
+    {pdf && (() => {
+      const pdfIndex = page ? page.items.findIndex(item => item.id === pdf.id) : -1;
+      const pdfHasPrev = !!page && (pdfIndex > 0 || (pdfIndex === 0 && page.page > 1));
+      const pdfHasNext = !!page && pdfIndex >= 0 && (pdfIndex < page.items.length - 1 || page.page < page.totalPages);
+      const pdfPosition = page && pdfIndex >= 0 ? `${(page.page - 1) * page.limit + pdfIndex + 1}/${page.total}` : undefined;
+      const initialTabFor = (rec: CampaignRecord): 'pdf' | 'slides' | 'demo' => {
+        const ver = rec.versions.at(-1);
+        return ver?.objectKey ? 'pdf' : ver?.slidesUrl ? 'slides' : ver?.demoUrl ? 'demo' : 'pdf';
+      };
+      const movePdf = async (direction: -1 | 1) => {
+        if (!page) return;
+        const idx = page.items.findIndex(item => item.id === pdf.id);
+        if (idx < 0) return;
+        const sibling = page.items[idx + direction];
+        if (sibling) {
+          setPdf({ id: sibling.id, tab: initialTabFor(sibling) });
+          return;
+        }
+        const targetPage = page.page + direction;
+        if (targetPage < 1 || targetPage > page.totalPages) return;
+        const filters = new URLSearchParams(query);
+        for (const k of ['tab', 'view', 'enrollmentId', 'panel']) filters.delete(k);
+        filters.set('page', String(targetPage));
+        filters.set('projection', 'students');
+        if (query.get('view') === 'lecturer') {
+          filters.set('lecturerId', String(meta.lecturers.find(l => l.email.toLowerCase() === actor.email.toLowerCase())?.id || -1));
+        }
+        const rows = await academicApi<CampaignRecordPage>(
+          token,
+          `/api/campaigns/${campaign.id}/enrollments?${filters}`,
+          'GET',
+          undefined,
+          undefined,
+          { scope: `${actor.id}:${actor.role}:${campaign.id}` },
+        );
+        const targetRow = direction > 0 ? rows.items[0] : rows.items.at(-1);
+        if (targetRow) {
+          editQuery({ page: String(targetPage), enrollmentId: '', panel: '' });
+          setPdf({ id: targetRow.id, tab: initialTabFor(targetRow) });
+        }
+      };
+      return (
+        <Suspense fallback={<p role="status">Đang mở báo cáo…</p>}>
+          <PdfDialog
+            token={token}
+            id={pdf.id}
+            initialTab={pdf.tab}
+            hasPrev={pdfHasPrev}
+            hasNext={pdfHasNext}
+            positionLabel={pdfPosition}
+            onMove={movePdf}
+            refresh={refresh}
+            close={() => {
+              setPdf(null);
+              if (query.get('panel') === 'reports') editQuery({ enrollmentId: '', panel: '' });
+            }}
+          />
+        </Suspense>
+      );
+    })()}
     {deletion&&<EnrollmentDialog busy={busy} title="Xóa khỏi danh sách" close={()=>{if(!busy)setDeletion(null);}}><form className="space-y-4" onSubmit={async event=>{event.preventDefault();setBusy(true);try{const result=await academicApi(token,`/api/campaigns/${campaign.id}/deletions/${deletion.id}/apply`,'POST',{reason});setJob(result);setDeletion(null);setSelected([]);await refresh();}catch(e){reportError(e);}finally{setBusy(false);}}}><p className="text-sm text-rose-700">Xóa hẳn lần học, đề tài, phân công, điểm, bài nộp và chat riêng. Giữ tài khoản, các lần học khác và chat nhóm.</p><div className="max-h-80 overflow-auto"><table className="text-xs w-full"><thead><tr>{['Sinh viên','Lớp','Phiên bản','Điểm','Tệp','Chat riêng'].map(x=><th key={x} className="p-2 text-left">{x}</th>)}</tr></thead><tbody>{deletion.rows.map(r=><tr key={r.enrollmentId}><td className="p-2">{r.studentId} · {r.name}</td><td>{r.classCode}</td><td>{r.versions}</td><td>{r.evaluations}</td><td>{r.files}</td><td>{r.privateMessages}</td></tr>)}</tbody></table></div><FormField label="Lý do xóa" required><textarea className={academicInput} value={reason} onChange={ev=>setReason(ev.target.value)} required/></FormField><div className="flex gap-2"><Button disabled={busy} onClick={()=>setDeletion(null)}>Hủy</Button><Button type="submit" variant="danger" disabled={busy}>Xác nhận xóa vĩnh viễn</Button></div></form></EnrollmentDialog>}
     {reviewingAdvisorChange && (() => {
       const e = reviewingAdvisorChange;

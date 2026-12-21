@@ -927,12 +927,22 @@ test('student Drive sharing check hard-blocks private links and lecturers previe
   await lecSession.page.screenshot({path:`${screenshots}/project-pdf-modal-desktop.png`});
   await modal.getByRole('tab',{name:'Video demo',exact:true}).click();
   await expect(modal.locator('iframe[src="https://drive.google.com/file/d/ok-demo-99/preview"]')).toBeVisible();
+  await expect(modal.getByText('Nếu khung xem yêu cầu đăng nhập',{exact:false})).toHaveCount(0);
   await expect(modal.getByRole('spinbutton',{name:'Điểm GVHD',exact:true})).toBeVisible();
   await modal.getByRole('spinbutton',{name:'Điểm GVHD',exact:true}).fill('9.1');
   await modal.getByRole('textbox',{name:'Nhận xét chấm điểm',exact:true}).fill('Chấm trực tiếp trong hộp thoại chia đôi');
   await modal.getByRole('button',{name:'Lưu điểm',exact:true}).click();
   await expect(modal.locator('[data-toast-variant="success"]').filter({hasText:'Đã lưu điểm về Khoa.'})).toBeVisible();
   await expect(modal.getByText('9.1').first()).toBeVisible();
+  const nextBtn=modal.getByRole('button',{name:'Sinh viên tiếp',exact:true});
+  const prevBtn=modal.getByRole('button',{name:'Sinh viên trước',exact:true});
+  await expect(prevBtn).toBeDisabled();
+  await expect(nextBtn).toBeEnabled();
+  await nextBtn.click();
+  await expect(modal.getByText('24020001',{exact:true})).toHaveCount(0);
+  await expect(prevBtn).toBeEnabled();
+  await prevBtn.click();
+  await expect(modal.getByText('24020001',{exact:true})).toHaveCount(1);
 
   expect([...svSession.errors,...lecSession.errors,...adminSession.errors]).toEqual([]);
  }finally{

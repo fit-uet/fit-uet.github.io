@@ -102,9 +102,6 @@ export function SubmissionBundleView({
               : `w-full border-0 bg-slate-950/5 ${isSlides ? 'h-[76vh] min-h-[540px]' : 'h-[72vh] min-h-[480px]'}`
           }
         />
-        <p className="shrink-0 px-3 py-1 bg-slate-50/90 border-t border-slate-100 text-[11px] text-slate-500 truncate">
-          Nếu khung xem yêu cầu đăng nhập hoặc không hiển thị, vui lòng bấm <strong>Mở trong tab mới</strong> ở góc phải thanh công cụ.
-        </p>
       </div>
     );
   };
