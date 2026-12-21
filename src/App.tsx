@@ -10,6 +10,7 @@ import { MyNotifications } from './shared/components/MyNotifications';
 import { AppRoutes } from './app/AppRoutes';
 import { clearAcademicCache } from './features/academic/client';
 import { clearReportReviewCache } from './features/lecturer/pages/ReportReviewPanel';
+import { ToastViewport } from './shared/ui';
 
 function RoleSwitchButton({ user, onNavigate }: { user: any; onNavigate?: () => void }) {
   const location = useLocation();
@@ -418,6 +419,9 @@ function App() {
               <p>Hỗ trợ kỹ thuật: 0961309175 (Tuyên)</p>
             </div>
           </div>
+
+          {/* Global Floating Toast Viewport */}
+          <ToastViewport />
 
           {/* Login Error Modal */}
           {loginError && (

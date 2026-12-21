@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import React, { useState, useEffect } from 'react';
 import { User as UserIcon, Save } from 'lucide-react';
 import { API_BASE, CACHE_TTL, cachedJsonFetch, PageDescriptionTooltip } from '../../../shared';
+import { toast } from '../../../shared/ui';
 import {COURSE_CATALOG} from '../../../shared/academic';
 import {matchesCourseCode} from '../../../shared/utils/format';
 
@@ -70,14 +71,14 @@ export function Profile({ user, setUser, token }: { user: any, setUser: any, tok
         const updatedUser = await res.json();
         setUser(updatedUser);
         localStorage.setItem('user', JSON.stringify(updatedUser));
-        alert('Cập nhật hồ sơ thành công!');
+        toast.success('Đã lưu hồ sơ cá nhân.');
         navigate('/');
       } else {
         const err = await res.json();
-        alert(err.error || 'Có lỗi xảy ra khi cập nhật hồ sơ.');
+        toast.error(err.error || 'Có lỗi xảy ra khi cập nhật hồ sơ.');
       }
     } catch (e) {
-      alert('Lỗi kết nối.');
+      toast.error('Lỗi kết nối tới máy chủ. Vui lòng thử lại.');
     } finally {
       setSaving(false);
     }

@@ -104,7 +104,7 @@ export function SubmissionBundleView({
                 allowFullScreen
                 referrerPolicy="no-referrer"
                 className={`w-full border-0 bg-slate-950/5 ${
-                  isSlides ? 'h-[68vh] min-h-[500px]' : 'aspect-video min-h-[420px]'
+                  isSlides ? 'h-[74vh] min-h-[520px]' : 'h-[70vh] min-h-[460px]'
                 }`}
               />
             </div>

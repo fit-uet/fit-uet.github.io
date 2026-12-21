@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, CheckCircle2, CircleHelp, Download, Eye, MessageCircle, Paperclip, RefreshCw, Save, Search, Send, Users, X } from 'lucide-react';
 import { API_BASE } from '../../shared';
 import type { AcademicClassSummary, EnrollmentView, LecturerInfo } from '../../shared/academic';
-import { Button, FormField } from '../../shared/ui';
+import { Button, FormField, toast } from '../../shared/ui';
 import { academicApi, academicDownload } from './client';
 import { academicInput } from './form';
 
@@ -551,13 +551,14 @@ export function ClassQuestions({ token, user, c }: { token: string; user: any; c
 
   const handleAnswer = async (q: Question) => {
     const answer = String(answerDrafts[q.id] || '').trim();
-    if (!answer) return alert('Vui lòng nhập câu trả lời.');
+    if (!answer) { toast.warning('Vui lòng nhập câu trả lời.'); return; }
     setAnsweringId(q.id);
     try {
       await academicApi(token, `/api/admin/campaigns/${c.id}/questions/${q.id}`, 'PUT', { answer, expectedRevision: q.revision });
       await load();
+      toast.success('Đã lưu câu trả lời.');
     } catch (e: any) {
-      alert(e.message || 'Lưu câu trả lời thất bại.');
+      toast.error(e.message || 'Lưu câu trả lời thất bại.');
     } finally {
       setAnsweringId(null);
     }
@@ -572,8 +573,9 @@ export function ClassQuestions({ token, user, c }: { token: string; user: any; c
       await academicApi(token, `/api/campaigns/${c.id}/questions`, 'POST', { question: qText });
       setNewQuestion('');
       await load();
+      toast.success('Đã gửi câu hỏi tới Khoa.');
     } catch (err: any) {
-      alert(err.message || 'Gửi câu hỏi thất bại.');
+      toast.error(err.message || 'Gửi câu hỏi thất bại.');
     } finally {
       setSubmitting(false);
     }
@@ -846,22 +848,14 @@ export function ClassQuestions({ token, user, c }: { token: string; user: any; c
 
 export function ClassAnnouncement({ token, c, filters = {}, scopeLabel }: { token: string; c: AcademicClassSummary; filters?: Record<string, string>; scopeLabel?: string }) {
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
   const [preview, setPreview] = useState<any>(null);
 
   useEffect(() => {
     setPreview(null);
-    setNotice('');
   }, [c.id, JSON.stringify(filters)]);
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
-      {notice && (
-        <div role="status" className="rounded-xl border border-blue-200/80 bg-[#e8f1fb] p-4 text-xs font-semibold text-[#034ea1]">
-          {notice}
-        </div>
-      )}
-
       {/* Main card */}
       <section className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-6 space-y-5">
         <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-100">
@@ -882,7 +876,6 @@ export function ClassAnnouncement({ token, c, filters = {}, scopeLabel }: { toke
             e.preventDefault();
             const f = new FormData(e.currentTarget);
             setBusy(true);
-            setNotice('');
             setPreview(null);
             try {
               const res = await academicApi(token, `/api/admin/campaigns/${c.id}/announcements/preview`, 'POST', {
@@ -894,7 +887,7 @@ export function ClassAnnouncement({ token, c, filters = {}, scopeLabel }: { toke
               });
               setPreview(res);
             } catch (err: any) {
-              setNotice(err.message || 'Lỗi kiểm tra người nhận.');
+              toast.error(err.message || 'Lỗi kiểm tra người nhận.');
             } finally {
               setBusy(false);
             }
@@ -1003,13 +996,12 @@ export function ClassAnnouncement({ token, c, filters = {}, scopeLabel }: { toke
                 disabled={busy || c.status !== 'active' || !preview.recipients.length}
                 onClick={async () => {
                   setBusy(true);
-                  setNotice('');
                   try {
                     const r = await academicApi(token, `/api/admin/announcement-previews/${preview.id}/apply`, 'POST');
-                    setNotice(`Đã tạo thông báo thành công cho ${r.created} người nhận.`);
+                    toast.success(`Đã tạo thông báo thành công cho ${r.created} người nhận.`);
                     setPreview(null);
                   } catch (e: any) {
-                    setNotice(e.message || 'Lỗi gửi thông báo.');
+                    toast.error(e.message || 'Lỗi gửi thông báo.');
                     setPreview(null);
                   } finally {
                     setBusy(false);

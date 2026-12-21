@@ -5,7 +5,7 @@ import {
   BookOpen, GraduationCap, ExternalLink, Presentation,
   Video, ChevronDown, Check, Send, Lock, Award, Info, RefreshCw, X, Upload, Download, Eye, Search, ShieldCheck
 } from 'lucide-react';
-import { Button, FormField } from '../../shared/ui';
+import { Button, FormField, toast } from '../../shared/ui';
 import { Badge } from '../../shared/ui/Badge';
 import type { AcademicClassSummary, EnrollmentView, LecturerInfo, SubmissionVersion } from '../../shared/academic';
 import type { DriveCheckResult } from '../../shared/drive';
@@ -58,8 +58,6 @@ export function EnrollmentPanel({
   mode = 'all'
 }: Props) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
   const [selectedPdfFile, setSelectedPdfFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -98,15 +96,17 @@ export function EnrollmentPanel({
 
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true);
-    setError('');
-    setNotice('');
     try {
       await action();
-      setNotice('Đã lưu thành công.');
-      try { await refresh(); } catch { setNotice('Đã lưu thành công. Chưa tải lại được dữ liệu; dùng Tải lại để cập nhật.'); }
+      try {
+        await refresh();
+        toast.success('Đã lưu thành công.');
+      } catch {
+        toast.warning('Đã lưu thành công. Chưa tải lại được dữ liệu; dùng Tải lại để cập nhật.');
+      }
       return true;
     } catch (err: any) {
-      setError(err.message);
+      toast.error(err.message || 'Không lưu được dữ liệu.');
       return false;
     } finally {
       setBusy(false);
@@ -120,7 +120,6 @@ export function EnrollmentPanel({
 
   const handleCheckDriveLinks = async () => {
     setCheckingDrive(true);
-    setError('');
     try {
       const res = await academicApi<{ ok: boolean; slides: DriveCheckResult; demo: DriveCheckResult }>(
         token,
@@ -129,8 +128,13 @@ export function EnrollmentPanel({
         { slidesUrl: slidesInput, demoUrl: demoInput },
       );
       setDriveCheck(res);
+      if (res.ok) {
+        toast.success('Cả hai liên kết Google Drive đều hợp lệ và đã mở quyền xem.');
+      } else {
+        toast.warning('Có liên kết Google Drive chưa hợp lệ hoặc chưa mở quyền xem công khai.');
+      }
     } catch (err: any) {
-      setError(err.message || 'Không kiểm tra được liên kết Google Drive.');
+      toast.error(err.message || 'Không kiểm tra được liên kết Google Drive.');
     } finally {
       setCheckingDrive(false);
     }
@@ -547,20 +551,6 @@ export function EnrollmentPanel({
   if (owner && project) {
     return (
       <div className="space-y-6">
-        {/* Notice / Feedback Banners */}
-        {error && (
-          <div role="alert" className="p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2.5 text-xs text-rose-800 shadow-xs">
-            <AlertCircle size={16} className="text-rose-600 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
-        {notice && (
-          <div role="status" className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2.5 text-xs text-emerald-800 shadow-xs">
-            <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-            <span>{notice}</span>
-          </div>
-        )}
-
         {/* Top Academic Info & Quick Actions Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3 shadow-xs">
           <div className="flex items-center gap-2.5 flex-wrap">
@@ -1210,20 +1200,6 @@ export function EnrollmentPanel({
           </Badge>
         </div>
       </div>
-
-      {/* Notice / Feedback Banners */}
-      {error && (
-        <div role="alert" className="p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2 text-xs text-rose-800">
-          <AlertCircle size={15} className="text-rose-600 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
-      {notice && (
-        <div role="status" className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2 text-xs text-emerald-800">
-          <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
-          <span>{notice}</span>
-        </div>
-      )}
 
       {/* Review Advisor Change Request Banner for Old Advisor or Admin */}
       {canReviewAdvisorChange && (

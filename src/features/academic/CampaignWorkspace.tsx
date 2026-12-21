@@ -13,7 +13,7 @@ import { EnrollmentDialog } from './EnrollmentDialog';
 import { campaignModules, campaignQuery, projectListQuery, panelForPage, recordPages, type CampaignMeta as Meta, type CampaignRecordPage as Page, type CampaignRecord, type EnrollmentPanelMode } from './campaignPresentation';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams, type NavigateOptions } from 'react-router-dom';
-import { Button, FormField } from '../../shared/ui';
+import { Button, FormField, toast } from '../../shared/ui';
 import { GROUP_NAMES, type AcademicClassSummary, type EnrollmentView } from '../../shared/academic';
 import { academicApi, academicDownload, clearAcademicPdfCache } from './client';
 import { clearReportReviewCache } from '../lecturer/pages/ReportReviewPanel';
@@ -141,8 +141,28 @@ function CampaignWorkspace({ id, token, user }: { id: string; token: string; use
       document.removeEventListener('visibilitychange', revalidate);
     };
   }, [refresh]);
-  const run = async (fn: () => Promise<unknown>) => { setBusy(true); setError(''); try { await fn(); await refresh(); } catch (e) { setError(e.message); } finally { setBusy(false); } };
-  const runOnly = async (fn: () => Promise<unknown>) => { setBusy(true); setError(''); try { await fn(); } catch (error) { setError(error.message); } finally { setBusy(false); } };
+  const run = async (fn: () => Promise<unknown>, successMessage?: string) => {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await fn();
+      await refresh();
+      if (successMessage) toast.success(successMessage);
+    } catch (e: any) {
+      toast.error(e.message || 'Thao tác thất bại.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const runOnly = async (fn: () => Promise<unknown>) => {
+    setBusy(true); setError('');
+    try {
+      await fn();
+    } catch (error: any) {
+      toast.error(error.message || 'Thao tác thất bại.');
+    } finally {
+      setBusy(false);
+    }
+  };
   if (!data) return <p role="status">{error || 'Đang tải nhóm môn…'}</p>;
   const currentMeta=dataKey===metaKey;
   const p = data.campaign, admin = actor.role === 'admin', student = actor.role === 'student', project = p.group === 'project';
@@ -167,7 +187,8 @@ function CampaignWorkspace({ id, token, user }: { id: string; token: string; use
   const exportFile = () => runOnly(() => academicDownload(token, `/api/campaigns/${id}/exports/${tab}.xlsx?${filterKey}`, `${tab}-${chosenClass?.code || p.group}-${p.semesterId}.xlsx`));
   const list = recordPages.includes(tab) && !student && !(legacyPanel && tab==='assignments' && query.get('view')==='quotas');
   const reload = () => runOnly(async()=>{refreshRequestCache();await refresh();window.dispatchEvent(new Event('api-force-refresh'));});
-  return <CampaignLayoutContext.Provider value={{meta:data,actor,tab,legacy:!!legacyPanel,query,editQuery,searchInput,changeSearch,composeSearch,actionsHost,setActionsHost,extraFilters,setExtraFilters}}><CampaignEditorContext campaign={p} token={token} refresh={refresh}><div className="max-w-7xl mx-auto space-y-4">
+  const wideGrading = projectManagement && tab === 'grades' && Boolean(selectedId);
+  return <CampaignLayoutContext.Provider value={{meta:data,actor,tab,legacy:!!legacyPanel,query,editQuery,searchInput,changeSearch,composeSearch,actionsHost,setActionsHost,extraFilters,setExtraFilters}}><CampaignEditorContext campaign={p} token={token} refresh={refresh}><div className={`${wideGrading ? 'max-w-[1680px]' : 'max-w-7xl'} mx-auto space-y-4`}>
     <CampaignChrome token={token} modules={modules} title={tab==='overview'?'Tổng quan Quản trị':currentModule.title} go={go} reload={reload} busy={busy} list={list}/>
     {error && <p role="alert" className="bg-rose-50 border border-rose-200 text-rose-800 p-3 rounded-xl text-sm">{error}</p>}{notice && <p role="status" className="bg-blue-50 border border-blue-200 text-blue-900 p-3 rounded-xl text-sm">{notice}</p>}
     {list && !p.pendingMigration && <CampaignListToolbar/>}
@@ -270,7 +291,7 @@ function CampaignWorkspace({ id, token, user }: { id: string; token: string; use
               Áp dụng theo bộ lọc hiện tại
             </span>
           </div>
-          <form className="flex flex-wrap items-center gap-3 pt-1" onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); run(async () => { const r = await academicApi(token, `/api/admin/campaigns/${id}/grade-locks`, 'PUT', { locked: f.get('action') === 'lock', reason: f.get('reason'), filters }); setNotice(`Đã cập nhật ${r.changed} hồ sơ; bỏ qua ${r.skipped.length} hồ sơ chưa đủ điểm.`); }); }}>
+          <form className="flex flex-wrap items-center gap-3 pt-1" onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); run(async () => { const r = await academicApi(token, `/api/admin/campaigns/${id}/grade-locks`, 'PUT', { locked: f.get('action') === 'lock', reason: f.get('reason'), filters }); const msg = `Đã cập nhật ${r.changed} hồ sơ; bỏ qua ${r.skipped.length} hồ sơ chưa đủ điểm.`; if (r.changed > 0) toast.success(msg); else toast.warning(msg); }); }}>
             <select className={`${academicInput} max-w-xs`} name="action">
               <option value="lock">Khóa hồ sơ đủ điểm theo bộ lọc</option>
               <option value="unlock">Mở khóa theo bộ lọc</option>
@@ -282,7 +303,7 @@ function CampaignWorkspace({ id, token, user }: { id: string; token: string; use
           </form>
         </div>
       )}
-      {admin && tab === 'assignments' && !p.legacy && (p.group === 'project' ? <ReviewerPanel token={token} c={chosenClass || data.classes[0] || synthetic} lecturers={data.lecturers} quotas={data.quotas} refresh={refresh} /> : <Button disabled={busy || p.status !== 'active'} onClick={() => run(async () => { const r = await academicApi(token, `/api/admin/campaigns/${id}/internship/auto-advisors`, 'POST', { filters }); setNotice(`Đã phân công ${r.assigned} hồ sơ.`); })}>Tự phân công GVHD theo quota học kỳ</Button>)}
+      {admin && tab === 'assignments' && !p.legacy && (p.group === 'project' ? <ReviewerPanel token={token} c={chosenClass || data.classes[0] || synthetic} lecturers={data.lecturers} quotas={data.quotas} refresh={refresh} /> : <Button disabled={busy || p.status !== 'active'} onClick={() => run(async () => { const r = await academicApi(token, `/api/admin/campaigns/${id}/internship/auto-advisors`, 'POST', { filters }); toast.success(`Đã phân công ${r.assigned} hồ sơ.`); })}>Tự phân công GVHD theo quota học kỳ</Button>)}
       {admin && currentMeta && tab.endsWith('-editor') && <CampaignEditorContext campaign={p} token={token} refresh={refresh}>{tab === 'plan-editor' ? <PlanSettingsAdmin token={token}/> : tab === 'guide-editor' ? <LecturerGuideSettingsAdmin token={token}/> : tab === 'faq-editor' ? <FAQSettingsAdmin token={token}/> : <RegistrationRulesSettingsAdmin token={token}/>}</CampaignEditorContext>}
       {tab === 'plan' && !legacyPanel && currentMeta && <PlanView user={actor}/>}
       {tab === 'guide' && currentMeta && <LecturerGuideView token={token} user={actor}/>}
@@ -360,7 +381,7 @@ function CampaignWorkspace({ id, token, user }: { id: string; token: string; use
         </div>
       )}
       {tab === 'chat' && !legacyPanel && chat && <ClassChat token={token} user={actor} data={{ class: synthetic, enrollments: chat.enrollments, lecturers: data.lecturers }} />}
-      {student && p.group === 'internship' && data.classes.some(c => c.canJoin) && <section className="bg-white border rounded-xl p-5 space-y-3"><h3 className="font-semibold">Tham gia lớp Thực tập</h3>{data.classes.filter(c => c.canJoin).map(c => <Button key={c.id} disabled={busy} onClick={() => run(() => academicApi(token, `/api/classes/${c.id}/enrollments/join`, 'POST'))}>Tham gia {c.code}</Button>)}</section>}
+      {student && p.group === 'internship' && data.classes.some(c => c.canJoin) && <section className="bg-white border rounded-xl p-5 space-y-3"><h3 className="font-semibold">Tham gia lớp Thực tập</h3>{data.classes.filter(c => c.canJoin).map(c => <Button key={c.id} disabled={busy} onClick={() => run(() => academicApi(token, `/api/classes/${c.id}/enrollments/join`, 'POST'), `Đã tham gia lớp ${c.code}.`)}>Tham gia {c.code}</Button>)}</section>}
     </>}
     </Suspense>
   </div></CampaignEditorContext></CampaignLayoutContext.Provider>;

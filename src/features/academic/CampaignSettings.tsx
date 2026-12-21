@@ -7,7 +7,7 @@ import { Clock, Save, Sliders, CheckCircle2, Calendar } from 'lucide-react';
 
 // Operational settings live here. Each Markdown document has one dedicated
 // editor with Word import/preview, so saving deadlines cannot overwrite text.
-export function CampaignSettingsPanel({ token, c, run, busy }: { token: string; c: CampaignSummary; run: (fn: () => Promise<unknown>) => Promise<void>; busy: boolean }) {
+export function CampaignSettingsPanel({ token, c, run, busy }: { token: string; c: CampaignSummary; run: (fn: () => Promise<unknown>, successMessage?: string) => Promise<void>; busy: boolean }) {
   const layout = useCampaignLayout();
   const local = (value: string) => value ? new Date(value).toLocaleString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).replace(' ', 'T').slice(0, 19) : '';
   const times = c.group === 'project'
@@ -50,7 +50,7 @@ export function CampaignSettingsPanel({ token, c, run, busy }: { token: string; 
               expectedRevision: c.revision,
               status: f.get('status'),
               reason: f.get('reason'),
-            }));
+            }), 'Đã cập nhật trạng thái nhóm môn.');
           }}
         >
           <FormField label="Trạng thái">
@@ -85,7 +85,7 @@ export function CampaignSettingsPanel({ token, c, run, busy }: { token: string; 
           if (c.group === 'project') settings.allowSubmitWithoutTopicApproval = f.get('allowSubmitWithoutTopicApproval') === 'on';
           settings.notifyOnCompletion = f.get('notifyOnCompletion') === 'on';
           settings.publishGradesToStudents = f.get('publishGradesToStudents') === 'on';
-          run(() => academicApi(token, `/api/admin/campaigns/${c.id}/settings`, 'PUT', { expectedRevision: c.revision, settings }));
+          run(() => academicApi(token, `/api/admin/campaigns/${c.id}/settings`, 'PUT', { expectedRevision: c.revision, settings }), 'Đã lưu thiết lập nhóm môn.');
         }}
       >
         <fieldset disabled={readOnly} className="space-y-6">

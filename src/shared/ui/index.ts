@@ -7,5 +7,7 @@ export { PageHeader } from './PageHeader';
 export { Surface } from './Surface';
 export { SegmentedControl } from './SegmentedControl';
 export type { SegmentedItem } from './SegmentedControl';
+export { ToastViewport, toast, pushToast, dismissToast, registerToastContainer } from './Toast';
+export type { ToastItem, ToastOptions, ToastVariant } from './Toast';
 export { cn } from './cn';
 

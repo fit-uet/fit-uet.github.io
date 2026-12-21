@@ -66,7 +66,7 @@ export function PdfView({ token, enrollmentId, version }: { token: string; enrol
           <iframe
             title={`Báo cáo ${version.filename}`}
             src={url}
-            className="w-full h-[68vh] min-h-[500px] border-0"
+            className="w-full h-[74vh] min-h-[520px] border-0"
           />
         </div>
       ) : (

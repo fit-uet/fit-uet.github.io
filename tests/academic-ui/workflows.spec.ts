@@ -827,7 +827,11 @@ test('settings only edit operational fields; dedicated content editors occur onc
   await page.screenshot({path:`${screenshots}/settings-no-duplicate-desktop.png`,fullPage:true});
   const links=page.getByRole('region',{name:'Các trang biên tập nội dung'});await links.getByRole('button',{name:'Cài đặt Kế hoạch',exact:true}).click();await expect(page.locator('textarea')).toHaveCount(1);await expect(page.locator('input[type=file]')).toHaveCount(1);await expect(page.getByRole('button',{name:'Lưu kế hoạch',exact:true})).toHaveCount(1);
   await feature(page,'settings');await page.setViewportSize({width:390,height:844});await expect(page.locator('textarea')).toHaveCount(0);expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);await page.screenshot({path:`${screenshots}/settings-no-duplicate-mobile.png`,fullPage:true});expect(errors).toEqual([]);
- }finally{await context.close();}
+ }finally{
+  const current=await(await context.request.get(`${previewOrigin}/api/campaigns/${campaign}`,{headers})).json();
+  await context.request.put(`${previewOrigin}/api/admin/campaigns/${campaign}/settings`,{headers,data:{expectedRevision:current.campaign.revision,settings:{topicCloseAt:'',submissionOpenAt:''}}});
+  await context.close();
+ }
 });
 
 test('student and lecturer guides are edited separately and displayed by role in project campaigns',async({browser})=>{
@@ -903,10 +907,17 @@ test('student Drive sharing check hard-blocks private links and lecturers previe
   await expect(lecSession.page.locator('iframe[src="https://drive.google.com/file/d/ok-demo-99/preview"]')).toBeVisible();
   await expect(lecSession.page.getByRole('link',{name:'Mở trong tab mới',exact:true})).toHaveAttribute('href','https://drive.google.com/file/d/ok-demo-99/view');
 
-  // Lecturer opens Video directly from the student list modal.
+  // Lecturer opens Video directly from the student list modal and grades inline beside the preview.
   await lecSession.page.goto(`/#/campaigns/${c.campaignId}?tab=students&classId=${c.id}`);
   await lecSession.page.getByRole('row').filter({hasText:'24020001'}).getByRole('button',{name:'Xem Video',exact:true}).click();
-  await expect(lecSession.page.getByRole('dialog').locator('iframe[src="https://drive.google.com/file/d/ok-demo-99/preview"]')).toBeVisible();
+  const modal=lecSession.page.getByRole('dialog');
+  await expect(modal.locator('iframe[src="https://drive.google.com/file/d/ok-demo-99/preview"]')).toBeVisible();
+  await expect(modal.getByRole('spinbutton',{name:'Điểm GVHD',exact:true})).toBeVisible();
+  await modal.getByRole('spinbutton',{name:'Điểm GVHD',exact:true}).fill('9.1');
+  await modal.getByRole('textbox',{name:'Nhận xét chấm điểm',exact:true}).fill('Chấm trực tiếp trong hộp thoại chia đôi');
+  await modal.getByRole('button',{name:'Lưu điểm',exact:true}).click();
+  await expect(modal.locator('[data-toast-variant="success"]').filter({hasText:'Đã lưu điểm về Khoa.'})).toBeVisible();
+  await expect(modal.getByText('9.1').first()).toBeVisible();
 
   expect([...svSession.errors,...lecSession.errors,...adminSession.errors]).toEqual([]);
  }finally{
@@ -972,5 +983,39 @@ test('campaign toggle allows project students to submit and lecturers to grade w
   const meta=await(await adminSession.context.request.get(`${previewOrigin}/api/campaigns/${c.campaignId}`,{headers:adminHeaders})).json();
   await adminSession.context.request.put(`${previewOrigin}/api/admin/campaigns/${c.campaignId}/settings`,{headers:adminHeaders,data:{expectedRevision:meta.campaign.revision,settings:{allowSubmitWithoutTopicApproval:false}}});
   await Promise.all([adminSession.context.close(),svSession.context.close(),lecSession.context.close()]);
+ }
+});
+
+test('global floating toasts display success, error and dismiss controls across settings and profile',async({browser})=>{
+ const {page,context,classes,token,errors}=await session(browser,'admin');
+ const c=classes.find(x=>x.courseCode==='INT3132')!,headers={Authorization:'Bearer '+token};
+ const before=(await(await context.request.get(`${previewOrigin}/api/campaigns/${c.campaignId}`,{headers})).json()).campaign.settings;
+ try{
+  await page.goto(`/#/campaigns/${c.campaignId}?tab=settings`);
+  await page.getByLabel('Khai đề tài — Mở lúc',{exact:true}).fill('2099-12-25T10:00');
+  await page.getByLabel('Khai đề tài — Đóng lúc',{exact:true}).fill('2099-12-20T10:00');
+  await page.getByRole('button',{name:'Lưu thiết lập nhóm môn',exact:true}).click();
+  const errorToast=page.locator('[data-toast-variant="error"]');
+  await expect(errorToast).toBeVisible();
+  await expect(errorToast).toContainText('Thời điểm mở phải trước thời điểm đóng');
+  await errorToast.getByRole('button',{name:'Đóng thông báo',exact:true}).click();
+  await expect(errorToast).toHaveCount(0);
+
+  await page.getByLabel('Khai đề tài — Mở lúc',{exact:true}).fill('2099-12-10T08:00');
+  await page.getByLabel('Khai đề tài — Đóng lúc',{exact:true}).fill('2099-12-20T23:59:59');
+  await page.getByRole('button',{name:'Lưu thiết lập nhóm môn',exact:true}).click();
+  const successToast=page.locator('[data-toast-variant="success"]');
+  await expect(successToast).toBeVisible();
+  await expect(successToast).toContainText('Đã lưu thiết lập nhóm môn.');
+
+  await page.goto('/#/profile');
+  await page.getByRole('button',{name:'Lưu Hồ sơ',exact:true}).click();
+  await expect(page).toHaveURL(/\/#\/$/);
+  await expect(page.locator('[data-toast-variant="success"]').filter({hasText:'Đã lưu hồ sơ cá nhân.'})).toBeVisible();
+  expect(errors).toEqual([]);
+ }finally{
+  const meta=(await(await context.request.get(`${previewOrigin}/api/campaigns/${c.campaignId}`,{headers})).json()).campaign;
+  await context.request.put(`${previewOrigin}/api/admin/campaigns/${c.campaignId}/settings`,{headers,data:{expectedRevision:meta.revision,settings:{topicOpenAt:before.topicOpenAt,topicCloseAt:before.topicCloseAt}}});
+  await context.close();
  }
 });

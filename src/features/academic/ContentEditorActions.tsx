@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {Button} from '../../shared/ui';
+import {Button, toast} from '../../shared/ui';
 import {useProjectNavigationGuard} from './useProjectNavigationGuard';
 
 export function useContentEditorActions({dirty, readOnly, importing, persist, onSaved, discard}: {
@@ -15,12 +15,20 @@ export function useContentEditorActions({dirty, readOnly, importing, persist, on
     pending.current = true; setSaving(true); setError(''); setNotice('');
     try {
       const result = await persist(); onSaved();
-      setNotice(result && result.warning ? `Đã lưu nội dung. ${result.warning}` : 'Đã lưu nội dung.');
+      const warning = result && result.warning ? result.warning : '';
+      setNotice(warning ? `Đã lưu nội dung. ${warning}` : 'Đã lưu nội dung.');
+      if (warning) toast.warning(warning);
+      else toast.success('Cập nhật nội dung thành công.');
       return true;
-    } catch (error) { setError(error.message || 'Không lưu được nội dung. Thay đổi đang soạn được giữ lại.'); return false; }
+    } catch (error: any) {
+      const msg = error.message || 'Không lưu được nội dung. Thay đổi đang soạn được giữ lại.';
+      setError(msg);
+      toast.error(error.message || 'Không thể lưu nội dung. Vui lòng thử lại.');
+      return false;
+    }
     finally { pending.current = false; setSaving(false); }
   };
-  const cancel = () => { if (!busy) { discard(); setError(''); setNotice('Đã hủy thay đổi chưa lưu.'); } };
+  const cancel = () => { if (!busy) { discard(); setError(''); setNotice('Đã hủy thay đổi chưa lưu.'); toast.info('Đã hoàn tác thay đổi chưa lưu.'); } };
   const {dialog} = useProjectNavigationGuard(dirty || busy, save, cancel, 'Bạn có nội dung đang soạn chưa lưu.', busy);
   return {dirty, busy, saving, readOnly, error, notice, save, cancel, dialog, disabled: busy || readOnly || !dirty};
 }

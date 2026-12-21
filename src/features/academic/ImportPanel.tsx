@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, FormField } from '../../shared/ui';
+import { Button, FormField, toast } from '../../shared/ui';
 import { academicApi } from './client';
 import type { LecturerInfo } from '../../shared/academic';
 
@@ -9,29 +9,28 @@ const fieldClass = 'w-full border border-slate-200 rounded-xl px-3 py-2 text-xs 
 export function ImportPanel({ token, semesterId, onImported }: { token: string; semesterId: string; onImported: () => void }) {
   const [file, setFile] = useState<File | null>(null); const [preview, setPreview] = useState<Preview | null>(null);
   const [resolutions, setResolutions] = useState<Record<string, any>>({}); const [editing, setEditing] = useState<Row | null>(null);
-  const [busy, setBusy] = useState(false); const [message, setMessage] = useState(''); const [page, setPage] = useState(1);
+  const [busy, setBusy] = useState(false); const [page, setPage] = useState(1);
   const [onlyErrors, setOnlyErrors] = useState(true); const [dirty, setDirty] = useState(false);
   const inspect = async () => {
-    if (!file) return; setBusy(true); setMessage('');
+    if (!file) return; setBusy(true);
     try {
       const data = new FormData(); data.set('file', file); data.set('resolutions', JSON.stringify(resolutions));
       setPreview(await academicApi(token, `/api/admin/semesters/${semesterId}/enrollments/import/preview`, 'POST', data)); setPage(1); setDirty(false); setEditing(null);
-    } catch (error) { setMessage(error.message); } finally { setBusy(false); }
+    } catch (error: any) { toast.error(error.message || 'Không xem trước được danh sách.'); } finally { setBusy(false); }
   };
   const resolve = (row: Row, patch: Record<string, unknown>) => {
     setResolutions(previous => ({ ...previous, ...Object.fromEntries(row.sources.map(key => [key, { ...previous[key], ...patch }])) })); setDirty(true);
   };
   const apply = async () => {
     if (!preview) return; setBusy(true);
-    try { const result = await academicApi(token, `/api/admin/enrollment-imports/${preview.id}/commit`, 'POST'); setMessage(`Đã nhập: ${result.created} mới, ${result.updated} cập nhật, ${result.unchanged} giữ nguyên.`); setPreview(null); setFile(null); setResolutions({}); onImported(); }
-    catch (error) { setMessage(error.message); } finally { setBusy(false); }
+    try { const result = await academicApi(token, `/api/admin/enrollment-imports/${preview.id}/commit`, 'POST'); toast.success(`Đã nhập: ${result.created} mới, ${result.updated} cập nhật, ${result.unchanged} giữ nguyên.`); setPreview(null); setFile(null); setResolutions({}); onImported(); }
+    catch (error: any) { toast.error(error.message || 'Nhập danh sách thất bại.'); } finally { setBusy(false); }
   };
   const rows = preview?.rows.filter(r => !onlyErrors || r.issues.length && !r.excluded) || [];
   return <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
     <div><h3 className="font-semibold text-slate-900">Import danh sách sinh viên</h3><p className="text-sm text-slate-500 mt-1">Hệ thống chỉ tiếp nhận các dòng có số thứ tự (STT) trong hai sheet DACN và DAKH, đồng thời xác định lớp học phần theo cột Mã LMH. Vui lòng xem trước và rà soát danh sách trước khi xác nhận nhập.</p></div>
-    <div className="flex flex-wrap gap-3 items-end"><FormField label="File danh sách (.xlsx)"><input type="file" accept=".xlsx" disabled={busy} onChange={e => { setFile(e.target.files?.[0] || null); setPreview(null); setResolutions({}); setMessage(''); }} /></FormField>
+    <div className="flex flex-wrap gap-3 items-end"><FormField label="File danh sách (.xlsx)"><input type="file" accept=".xlsx" disabled={busy} onChange={e => { setFile(e.target.files?.[0] || null); setPreview(null); setResolutions({}); }} /></FormField>
       <Button disabled={!file || !semesterId || busy} onClick={inspect}>{busy ? 'Đang xử lý…' : dirty ? 'Kiểm tra lại thay đổi' : 'Xem trước'}</Button></div>
-    {message && <p role="status" className="text-sm p-3 bg-blue-50 rounded-lg text-blue-900">{message}</p>}
     {preview && <>
       <div className="flex flex-wrap gap-4 text-sm"><span>{preview.summary.students} sinh viên/lớp</span><span>{preview.summary.classes} lớp</span><span>{preview.summary.created} mới</span><span>{preview.summary.updated} cập nhật</span><span className="text-rose-700">{preview.summary.errors} dòng cần xử lý</span><span>{preview.summary.excluded} loại</span><span>{preview.summary.ignoredWithoutStt || 0} dòng bỏ qua vì thiếu STT</span></div>
       <label className="flex gap-2 text-sm items-center"><input type="checkbox" checked={onlyErrors} onChange={e => { setOnlyErrors(e.target.checked); setPage(1); }} />Chỉ hiện dòng cần xử lý</label>

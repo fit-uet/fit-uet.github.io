@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
-import {Button,FormField} from '../../shared/ui';
+import {CheckCircle2} from 'lucide-react';
+import {Button,FormField,toast} from '../../shared/ui';
 import type {EnrollmentView} from '../../shared/academic';
 import {academicApi,academicDownload} from './client';
 import {academicInput} from './form';
@@ -11,9 +12,8 @@ import {useProjectNavigationGuard} from './useProjectNavigationGuard';
 
 export function ProjectGrading({token,page,refresh}:{token:string;page:CampaignRecordPage|null;refresh:()=>Promise<void>}){
  const {meta,query,editQuery,actor}=useCampaignLayout()!;
- const [error,setError]=useState('');
  const selected=query.get('enrollmentId')||'';
- const exportFile=()=>{const filters=new URLSearchParams(query);for(const k of ['tab','view','page','enrollmentId','panel'])filters.delete(k);academicDownload(token,`/api/campaigns/${meta.campaign.id}/exports/grades.xlsx?${filters}`,'bang-diem-du-an.xlsx').catch(e=>setError(e.message));};
+ const exportFile=()=>{const filters=new URLSearchParams(query);for(const k of ['tab','view','page','enrollmentId','panel'])filters.delete(k);academicDownload(token,`/api/campaigns/${meta.campaign.id}/exports/grades.xlsx?${filters}`,'bang-diem-du-an.xlsx').catch(e=>toast.error(e.message||'Xuất bảng điểm thất bại.'));};
  const select=(id:string,pageNumber=page?.page||1)=>editQuery({enrollmentId:id,panel:'grades',page:String(pageNumber)});
  const move=async(direction:number)=>{
   if(!page)return;const index=page.items.findIndex(e=>e.id===selected),next=page.items[index+direction];
@@ -27,7 +27,6 @@ export function ProjectGrading({token,page,refresh}:{token:string;page:CampaignR
  const index=page?.items.findIndex(e=>e.id===selected)??-1;
  return <section aria-label="Chấm điểm" className="space-y-4">
   <CampaignToolbarActions><Button size="sm" onClick={exportFile}>Xuất bảng điểm XLSX</Button></CampaignToolbarActions>
-  {error&&<p role="alert" className="text-sm text-rose-700">{error}</p>}
   {selected?<ProjectGradingEditor key={`${meta.campaign.id}:${actor.role}:${selected}`} token={token} id={selected} rowRevision={page?.items.find(e=>e.id===selected)?.revision} refresh={refresh}
     previous={!!page&&(index>0||page.page>1)} next={!!page&&(index>=0&&index<page.items.length-1||page.page<page.totalPages)} move={move} close={()=>editQuery({enrollmentId:'',panel:''})}/>:<>
    {page?.gradingSummary&&<div aria-label="Tiến độ chấm điểm" className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">{[['GVHD đã nộp',page.gradingSummary.advisorSubmitted],['GVNX đã nộp',page.gradingSummary.reviewerSubmitted],['Đủ hai phần điểm',page.gradingSummary.completed],['Đã khóa',page.gradingSummary.locked]].map(([label,value])=><div key={label} className="rounded-xl border border-slate-200 bg-white p-3"><p className="text-slate-500">{label}</p><strong className="block text-lg mt-1">{value} / {page.total}</strong></div>)}</div>}
@@ -51,7 +50,7 @@ function ProjectGradingEditor({token,id,rowRevision,refresh,previous,next,move,c
  const {meta,actor}=useCampaignLayout()!;
  const [desktop,setDesktop]=useState(()=>window.matchMedia('(min-width: 1024px)').matches);
  useEffect(()=>{const media=window.matchMedia('(min-width: 1024px)'),change=()=>setDesktop(media.matches);media.addEventListener('change',change);return()=>media.removeEventListener('change',change);},[]);
- const [data,setData]=useState<EnrollmentView|null>(null),[viewed,setViewed]=useState(''),[score,setScore]=useState(''),[comment,setComment]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState(''),[mobile,setMobile]=useState<'report'|'grade'>('grade'),[reload,setReload]=useState(0),[stale,setStale]=useState(false);
+ const [data,setData]=useState<EnrollmentView|null>(null),[viewed,setViewed]=useState(''),[score,setScore]=useState(''),[comment,setComment]=useState(''),[busy,setBusy]=useState(false),[approving,setApproving]=useState(false),[loading,setLoading]=useState(true),[mobile,setMobile]=useState<'report'|'grade'>('grade'),[reload,setReload]=useState(0),[stale,setStale]=useState(false);
  const baseline=useRef({score:'',comment:''});const dirty=score!==baseline.current.score||comment!==baseline.current.comment;
  const currentState=useRef({dirty,data});currentState.current={dirty,data};
  const roleFor=(e:EnrollmentView)=>e.myAssignment.includes('primary')?'advisor':e.myAssignment.includes('reviewer')?'reviewer':null;
@@ -60,27 +59,37 @@ function ProjectGradingEditor({token,id,rowRevision,refresh,previous,next,move,c
   baseline.current={score:evaluation?.score==null?'':String(evaluation.score),comment:evaluation?.comment||''};setScore(baseline.current.score);setComment(baseline.current.comment);setStale(false);
  };
  useEffect(()=>{
-  const controller=new AbortController();setLoading(true);setError('');
+  const controller=new AbortController();setLoading(true);
   academicApi<EnrollmentView>(token,`/api/enrollments/${id}`,'GET',undefined,controller.signal,{scope:`${actor.id}:${actor.role}:${meta.campaign.id}`}).then(e=>{
    if(controller.signal.aborted)return;
    if(currentState.current.dirty){if(e.revision!==currentState.current.data?.revision)setStale(true);return;}
    install(e);
-  }).catch(e=>{if(e.name!=='AbortError'){setError(e.message);if(e.status===403||e.status===401)setData(null);}}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+  }).catch(e=>{if(e.name!=='AbortError'){toast.error(e.message||'Không tải được hồ sơ.');if(e.status===403||e.status===401)setData(null);}}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
   return()=>controller.abort();
  },[token,id,rowRevision,reload,actor.id,actor.role,meta.campaign.id]);
  const discard=()=>{setScore(baseline.current.score);setComment(baseline.current.comment);};
  const save=async()=>{
   if(!data||busy||loading||stale)return false;const role=roleFor(data);if(!role)return false;
   if(!dirty)return true;
-  if(score===''||!Number.isFinite(Number(score))||Number(score)<0||Number(score)>10){setError('Nhập điểm trong khoảng 0–10.');return false;}
-  if(Number(score)===0&&!comment.trim()){setError('Điểm 0 cần nhận xét / lý do.');return false;}
-  setBusy(true);setError('');setNotice('');
-  try{const result=await academicApi<EnrollmentView>(token,`/api/enrollments/${id}/project-evaluations/${role}`,'PUT',{score:Number(score),comment,submissionVersionId:data.versions.at(-1)!.id,expectedRevision:data.revision});install(result);setNotice('Đã lưu điểm về Khoa.');try{await refresh();}catch{setNotice('Đã lưu điểm về Khoa. Chưa tải lại được danh sách; dùng Tải lại để cập nhật.');}return true;}
-  catch(e){setError(e.message);if(['REVISION_CONFLICT','VERSION_CONFLICT','STALE_PREVIEW'].includes(e.data?.error?.code))setStale(true);return false;}finally{setBusy(false);}
+  if(score===''||!Number.isFinite(Number(score))||Number(score)<0||Number(score)>10){toast.warning('Nhập điểm trong khoảng 0–10.');return false;}
+  if(Number(score)===0&&!comment.trim()){toast.warning('Điểm 0 cần nhận xét / lý do.');return false;}
+  setBusy(true);
+  try{const result=await academicApi<EnrollmentView>(token,`/api/enrollments/${id}/project-evaluations/${role}`,'PUT',{score:Number(score),comment,submissionVersionId:data.versions.at(-1)!.id,expectedRevision:data.revision});install(result);try{await refresh();toast.success('Đã lưu điểm về Khoa.');}catch{toast.warning('Đã lưu điểm về Khoa. Chưa tải lại được danh sách; dùng Tải lại để cập nhật.');}return true;}
+  catch(e:any){if(['REVISION_CONFLICT','VERSION_CONFLICT','STALE_PREVIEW'].includes(e.data?.error?.code)){setStale(true);toast.warning(e.message||'Hồ sơ đã thay đổi ở phiên khác.');}else{toast.error(e.message||'Lưu điểm thất bại.');}return false;}finally{setBusy(false);}
  };
  const {dialog,guard,proceed}=useProjectNavigationGuard(dirty||busy,save,discard,'Bạn có điểm hoặc nhận xét chưa lưu cho sinh viên đang chọn.',busy);
- const run=async(fn:()=>Promise<void>)=>{setBusy(true);setError('');try{await fn();await refresh();setReload(n=>n+1);}catch(e){setError(e.message);}finally{setBusy(false);}};
- const navigate=(direction:number)=>guard(()=>move(direction).catch(e=>setError(e.message)));
+ const run=async(fn:()=>Promise<void>,successMsg?:string)=>{setBusy(true);try{await fn();await refresh();setReload(n=>n+1);if(successMsg)toast.success(successMsg);}catch(e:any){toast.error(e.message||'Thao tác thất bại.');}finally{setBusy(false);}};
+ const approveTopic=async()=>{
+  if(!data||approving||busy)return;
+  setApproving(true);
+  try{
+   const updated=await academicApi<EnrollmentView>(token,`/api/enrollments/${data.id}/topic/approve`,'POST',{expectedRevision:data.revision});
+   setData(updated);
+   try{await refresh();toast.success(`Đã duyệt đề tài của ${data.name}.`);}catch{toast.warning(`Đã duyệt đề tài của ${data.name}. Chưa tải lại được danh sách.`);}
+  }catch(err:any){toast.error(err.message||'Duyệt đề tài thất bại.');}
+  finally{setApproving(false);}
+ };
+ const navigate=(direction:number)=>guard(()=>move(direction).catch(e=>toast.error(e.message||'Không chuyển được hồ sơ.')));
  const e=data,c=meta.classes.find(c=>c.id===e?.classId),v=e?.versions.find(v=>v.id===viewed),current=e?.versions.at(-1),role=e?roleFor(e):null;
  const historical=!!v&&v.id!==current?.id;
  const shown:ReturnType<typeof projectVersionResult>=e?projectVersionResult(e,viewed):{pair:{},total:null};
@@ -88,29 +97,42 @@ function ProjectGradingEditor({token,id,rowRevision,refresh,previous,next,move,c
  const canGrade=!!e&&!!role&&writable&&inWindow&&!e.lockedAt&&v?.id===current?.id;
  return <div className="space-y-3">
   <div className="flex flex-wrap items-center justify-between gap-2"><Button size="sm" disabled={busy} onClick={()=>guard(close)}>← Bảng điểm</Button><div className="flex flex-wrap gap-2"><Button size="sm" disabled={!previous||busy||loading} onClick={()=>navigate(-1)}>Sinh viên trước</Button><Button size="sm" disabled={!next||busy||loading} onClick={()=>navigate(1)}>Sinh viên tiếp</Button></div></div>
-  {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}{notice&&<p role="status" className="text-sm text-emerald-700">{notice}</p>}
   {stale&&<div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Hồ sơ đã thay đổi. Bản nháp được giữ; cần tải lại trước khi chấm.<Button size="sm" onClick={()=>guard(()=>{discard();setReload(n=>n+1);})}>Tải lại hồ sơ</Button></div>}
   {!e||!v||!c?<p role="status">{loading?'Đang tải báo cáo và đánh giá…':'Không tải được hồ sơ được chọn.'}</p>:<>
-   <div className="rounded-xl border border-slate-200 bg-white p-4"><h2 className="font-semibold">{e.name}</h2><p className="text-xs text-slate-500 mt-1">{e.studentId} · {c.code}</p><p className="mt-2 text-sm">{e.topic||'Chưa khai đề tài'}</p></div>
+   <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div className="min-w-0 flex-1">
+     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+      <h2 className="font-semibold text-sm sm:text-base text-slate-900">{e.name}</h2>
+      <span className="text-xs text-slate-400">·</span>
+      <span className="text-xs font-mono text-slate-600">{e.studentId}</span>
+      <span className="text-xs text-slate-400">·</span>
+      <span className="text-xs font-semibold text-slate-700">{c.code}</span>
+     </div>
+     <p className="mt-0.5 text-xs sm:text-sm text-slate-700 line-clamp-2" title={v.title||e.topic}>{v.title||e.topic||'Chưa khai đề tài'}</p>
+    </div>
+    <div className="flex items-center gap-2 shrink-0">
+     <label className="text-xs font-medium text-slate-500 whitespace-nowrap" htmlFor="grading-report-version">Phiên bản</label>
+     <select id="grading-report-version" aria-label="Phiên bản báo cáo" className="border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold bg-white text-slate-800 outline-none focus:border-[#034ea1]" value={viewed} onChange={ev=>guard(()=>setViewed(ev.target.value))}>{[...e.versions].reverse().map(ver=><option key={ver.id} value={ver.id}>Phiên bản {ver.number}{ver.id===current!.id?' · Hiện hành':''}</option>)}</select>
+    </div>
+   </div>
    <div role="tablist" aria-label="Nội dung chấm điểm" className="flex gap-2 lg:hidden">{[['report','Báo cáo'],['grade','Đánh giá']].map(([key,label])=><button key={key} role="tab" aria-selected={mobile===key} className={`rounded-lg border border-slate-200 px-4 py-2 text-sm ${mobile===key?'bg-blue-50 text-[#034ea1]':'bg-white'}`} onClick={()=>setMobile(key as any)}>{label}</button>)}</div>
-   <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(300px,1fr)]">
-    <section aria-label="Báo cáo để chấm" className={`${mobile==='report'?'':'hidden lg:block'} min-w-0 rounded-xl border border-slate-200 bg-white p-4 space-y-3`}>
-     <FormField label="Phiên bản báo cáo"><select aria-label="Phiên bản báo cáo" className={academicInput} value={viewed} onChange={ev=>guard(()=>setViewed(ev.target.value))}>{[...e.versions].reverse().map(v=><option key={v.id} value={v.id}>Phiên bản {v.number}{v.id===current!.id?' · Hiện hành':''}</option>)}</select></FormField>
-     {v.id!==current!.id&&<p className="text-sm text-amber-800">Đang xem bản cũ (chỉ dùng để tham khảo, không thể nhập điểm).</p>}
-     <p className="text-sm">{v.title||'Chưa có tên trong phiên bản bài'}</p>
+   <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px] items-start">
+    <section aria-label="Báo cáo để chấm" className={`${mobile==='report'?'':'hidden lg:block'} min-w-0 rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5`}>
+     {v.id!==current!.id&&<p className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">Đang xem bản cũ (chỉ dùng để tham khảo, không thể nhập điểm).</p>}
      {(mobile==='report'||desktop)&&<SubmissionBundleView token={token} enrollmentId={e.id} version={v} showDriveTabs/>}
     </section>
-    <section aria-label="Đánh giá" className={`${mobile==='grade'?'':'hidden lg:block'} min-w-0 rounded-xl border border-slate-200 bg-white p-4 space-y-4 self-start`}>
+    <section aria-label="Đánh giá" className={`${mobile==='grade'?'':'hidden lg:block'} min-w-0 rounded-xl border border-slate-200 bg-white p-4 space-y-4 lg:sticky lg:top-4`}>
      {e.canSeeGrades?<><div className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-3 text-sm"><p>GVHD — 60%<strong className="block">{shown.pair.advisor?.score?.toFixed(1)??'—'}</strong></p><p>GVNX — 40%<strong className="block">{shown.pair.reviewer?.score?.toFixed(1)??'—'}</strong></p></div><p className="text-sm">Tổng kết: <strong>{shown.total?.toFixed(1)??'Chưa đủ điểm'}</strong> · {historical?'Lịch sử đánh giá · Chỉ xem':gradeNames[e.gradeStatus]}</p></>:<p className="text-sm text-slate-500">Giảng viên đồng hướng dẫn chỉ có quyền xem bài nộp, không xem hoặc nhập điểm đánh giá.</p>}
+     {e.topicPermissions?.canApprove&&<div className="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2 text-xs text-amber-900"><p>Tên đề tài đang chờ GVHD chính duyệt.</p><Button size="sm" variant="primary" disabled={approving||busy} onClick={approveTopic} leadingIcon={<CheckCircle2 size={14}/>}>{approving?'Đang duyệt…':'Duyệt đề tài ngay'}</Button></div>}
      {e.topicPermissions?.requiresResubmission&&<p className="text-sm text-amber-800">Bài nộp hiện tại thuộc tên đề tài cũ. Sinh viên cần xác nhận nộp lại bài theo đề tài mới trước khi giảng viên chấm điểm lớn hơn 0.</p>}
      {role?<form className="space-y-3" onSubmit={ev=>{ev.preventDefault();save();}}>
       <h3 className="font-semibold">Phần {role==='advisor'?'GVHD — 60%':'GVNX — 40%'}</h3>
       {!inWindow&&<p className="text-sm text-amber-800">Chưa đến hoặc đã hết hạn chấm điểm.</p>}{e.lockedAt&&<p className="text-sm text-amber-800">Điểm đã khóa.</p>}
       {!e.topicPermissions?.canGradeSubmitted&&<p className="text-sm text-amber-800">{c.settings.allowSubmitWithoutTopicApproval?'Sinh viên chưa có bộ bài nộp hợp lệ theo đề tài hiện tại. Trong trường hợp này, giảng viên chỉ có thể nhập điểm 0 kèm lý do cụ thể.':'Sinh viên chưa có bộ bài nộp hợp lệ theo đề tài đã được duyệt. Trong trường hợp này, giảng viên chỉ có thể nhập điểm 0 kèm lý do cụ thể.'}</p>}
-      <fieldset disabled={!canGrade||busy||loading||stale} className="space-y-3"><FormField label="Điểm (0–10)" required><input aria-label={`Điểm ${role==='advisor'?'GVHD':'GVNX'}`} className={academicInput} type="number" min="0" max={e.topicPermissions?.canGradeSubmitted?10:0} step="any" required value={historical?shown.pair[role]?.score??'':score} onChange={ev=>setScore(ev.target.value)}/></FormField><FormField label="Nhận xét / lý do"><textarea aria-label="Nhận xét chấm điểm" rows={5} className={academicInput} required={score!==''&&Number(score)===0} value={historical?shown.pair[role]?.comment??'':comment} onChange={ev=>setComment(ev.target.value)}/></FormField></fieldset>
-      <div className="flex flex-wrap gap-2"><Button type="submit" variant="primary" disabled={!canGrade||!dirty||busy||loading||stale}>{busy?'Đang lưu…':'Lưu điểm'}</Button><Button disabled={!canGrade||!next||busy||loading||stale} onClick={async()=>{if(await save())proceed(()=>move(1).catch(e=>setError(e.message)));}}>Lưu & tiếp theo</Button><Button disabled={!dirty||busy} onClick={discard}>Hủy thay đổi</Button></div>
+      <fieldset disabled={!canGrade||busy||approving||loading||stale} className="space-y-3"><FormField label="Điểm (0–10)" required><input aria-label={`Điểm ${role==='advisor'?'GVHD':'GVNX'}`} className={academicInput} type="number" min="0" max={e.topicPermissions?.canGradeSubmitted?10:0} step="any" required value={historical?shown.pair[role]?.score??'':score} onChange={ev=>setScore(ev.target.value)}/></FormField><FormField label="Nhận xét / lý do"><textarea aria-label="Nhận xét chấm điểm" rows={5} className={academicInput} required={score!==''&&Number(score)===0} value={historical?shown.pair[role]?.comment??'':comment} onChange={ev=>setComment(ev.target.value)}/></FormField></fieldset>
+      <div className="flex flex-wrap gap-2"><Button type="submit" variant="primary" disabled={!canGrade||!dirty||busy||approving||loading||stale}>{busy?'Đang lưu…':'Lưu điểm'}</Button><Button disabled={!canGrade||!next||busy||approving||loading||stale} onClick={async()=>{if(await save())proceed(()=>move(1).catch(e=>toast.error(e.message||'Không chuyển được hồ sơ.')));}}>Lưu & tiếp theo</Button><Button disabled={!dirty||busy} onClick={discard}>Hủy thay đổi</Button></div>
      </form>:actor.role==='admin'?<p className="text-sm text-slate-500">Quản trị viên chỉ theo dõi kết quả đánh giá; điểm số do giảng viên được phân công trực tiếp nhập theo đúng vai trò.</p>:null}
-     {actor.role==='admin'&&writable&&<details><summary className="cursor-pointer text-sm font-semibold text-[#034ea1]">Khóa điểm / Mở lại bài</summary><fieldset disabled={busy||dirty} className="space-y-3 mt-3"><form className="space-y-2" onSubmit={ev=>{ev.preventDefault();const f=new FormData(ev.currentTarget);run(async()=>{await academicApi(token,`/api/admin/enrollments/${e.id}/grade-lock`,'PUT',{expectedRevision:e.revision,locked:!e.lockedAt,reason:f.get('reason')});});}}><input required aria-label="Lý do khóa hoặc mở khóa" name="reason" placeholder="Lý do khóa / mở khóa điểm" className={academicInput}/><Button type="submit" size="sm">{e.lockedAt?'Mở khóa điểm':'Khóa điểm'}</Button></form><form className="space-y-2 border-t pt-3" onSubmit={ev=>{ev.preventDefault();const f=new FormData(ev.currentTarget);run(async()=>{await academicApi(token,`/api/admin/enrollments/${e.id}/submission/reopen`,'POST',{expectedRevision:e.revision,submissionUntil:new Date(String(f.get('until'))).toISOString(),reason:f.get('reason')});});}}><p className="text-xs text-amber-800">Thao tác mở lại sẽ tạo một phiên bản bài nộp mới và yêu cầu cả GVHD lẫn GVNX đánh giá lại.</p><FormField label="Hạn nộp lại"><input required name="until" aria-label="Hạn nộp lại" type="datetime-local" className={academicInput}/></FormField><input required name="reason" aria-label="Lý do mở lại bài" placeholder="Lý do mở lại" className={academicInput}/><Button type="submit" size="sm" disabled={!!e.lockedAt}>Mở lại bài</Button></form></fieldset>{dirty&&<p className="text-xs text-amber-700">Lưu hoặc hủy điểm đang sửa trước khi thao tác.</p>}</details>}
+     {actor.role==='admin'&&writable&&<details><summary className="cursor-pointer text-sm font-semibold text-[#034ea1]">Khóa điểm / Mở lại bài</summary><fieldset disabled={busy||dirty} className="space-y-3 mt-3"><form className="space-y-2" onSubmit={ev=>{ev.preventDefault();const f=new FormData(ev.currentTarget);run(async()=>{await academicApi(token,`/api/admin/enrollments/${e.id}/grade-lock`,'PUT',{expectedRevision:e.revision,locked:!e.lockedAt,reason:f.get('reason')});},e.lockedAt?'Đã mở khóa điểm.':'Đã khóa điểm.');}}><input required aria-label="Lý do khóa hoặc mở khóa" name="reason" placeholder="Lý do khóa / mở khóa điểm" className={academicInput}/><Button type="submit" size="sm">{e.lockedAt?'Mở khóa điểm':'Khóa điểm'}</Button></form><form className="space-y-2 border-t pt-3" onSubmit={ev=>{ev.preventDefault();const f=new FormData(ev.currentTarget);run(async()=>{await academicApi(token,`/api/admin/enrollments/${e.id}/submission/reopen`,'POST',{expectedRevision:e.revision,submissionUntil:new Date(String(f.get('until'))).toISOString(),reason:f.get('reason')});},'Đã mở lại bài nộp cho sinh viên.');}}><p className="text-xs text-amber-800">Thao tác mở lại sẽ tạo một phiên bản bài nộp mới và yêu cầu cả GVHD lẫn GVNX đánh giá lại.</p><FormField label="Hạn nộp lại"><input required name="until" aria-label="Hạn nộp lại" type="datetime-local" className={academicInput}/></FormField><input required name="reason" aria-label="Lý do mở lại bài" placeholder="Lý do mở lại" className={academicInput}/><Button type="submit" size="sm" disabled={!!e.lockedAt}>Mở lại bài</Button></form></fieldset>{dirty&&<p className="text-xs text-amber-700">Lưu hoặc hủy điểm đang sửa trước khi thao tác.</p>}</details>}
     </section>
    </div>
   </>}
