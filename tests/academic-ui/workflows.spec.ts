@@ -908,10 +908,21 @@ test('student Drive sharing check hard-blocks private links and lecturers previe
   await expect(lecSession.page.getByRole('link',{name:'Mở trong tab mới',exact:true})).toHaveAttribute('href','https://drive.google.com/file/d/ok-demo-99/view');
 
   // Lecturer opens Video directly from the student list modal and grades inline beside the preview.
+  await lecSession.page.setViewportSize({width:1440,height:900});
   await lecSession.page.goto(`/#/campaigns/${c.campaignId}?tab=students&classId=${c.id}`);
   await lecSession.page.getByRole('row').filter({hasText:'24020001'}).getByRole('button',{name:'Xem Video',exact:true}).click();
   const modal=lecSession.page.getByRole('dialog');
   await expect(modal.locator('iframe[src="https://drive.google.com/file/d/ok-demo-99/preview"]')).toBeVisible();
+  await expect(modal.getByText('Sinh viên An',{exact:true})).toHaveCount(1);
+  await expect(modal.getByText('24020001',{exact:true})).toHaveCount(1);
+  await modal.getByRole('tab',{name:'Báo cáo PDF',exact:true}).click();
+  const pdfFrame=modal.locator('iframe[title^="Báo cáo"]');
+  await expect(pdfFrame).toBeVisible();
+  const modalBox=(await modal.boundingBox())!;
+  const frameBox=(await pdfFrame.boundingBox())!;
+  expect(frameBox.height/modalBox.height).toBeGreaterThan(0.75);
+  expect(frameBox.width/modalBox.width).toBeGreaterThan(0.68);
+  await lecSession.page.screenshot({path:`${screenshots}/project-pdf-modal-desktop.png`});
   await expect(modal.getByRole('spinbutton',{name:'Điểm GVHD',exact:true})).toBeVisible();
   await modal.getByRole('spinbutton',{name:'Điểm GVHD',exact:true}).fill('9.1');
   await modal.getByRole('textbox',{name:'Nhận xét chấm điểm',exact:true}).fill('Chấm trực tiếp trong hộp thoại chia đôi');
