@@ -110,7 +110,7 @@ function CampaignWorkspace({ id, token, user }: { id: string; token: string; use
     const result = await academicApi<Meta>(token, `/api/campaigns/${id}?section=${section}`, 'GET', undefined, signal, {scope:cacheScope}); if (signal?.aborted || active.current.metaKey !== metaKey) return; setData(result);setDataKey(metaKey); sessionStorage.setItem('academic:campaign', id); sessionStorage.setItem('academic:semester', result.campaign.semesterId);
   }, [token, id, section, cacheScope, metaKey]);
   const loadRows = useCallback(async (signal?: AbortSignal) => {
-    const result = await academicApi<Page>(token, `/api/campaigns/${id}/enrollments?${filterKey}${projectManagement ? '&projection='+ (tab==='grades'?'grades':'students') : ['students','assignments','reports','grades'].includes(tab) ? '&projection=' + tab : ''}`, 'GET', undefined, signal, {scope:cacheScope});
+    const result = await academicApi<Page>(token, `/api/campaigns/${id}/enrollments?${filterKey}${projectManagement ? '&projection='+ (tab==='grades'?'grades':'student-list') : ['students','assignments','reports','grades'].includes(tab) ? '&projection=' + tab : ''}`, 'GET', undefined, signal, {scope:cacheScope});
     if (!signal?.aborted && active.current.rowsKey === rowsKey) setRowResult({key:rowsKey,page:result});
   }, [token, id, filterKey, tab, cacheScope, rowsKey, projectManagement]);
   const needsRows = Boolean(data && recordPages.includes(tab) && !(data.campaign.legacy && data.campaign.status === 'active' && hasLegacyPanel(actor, tab)));

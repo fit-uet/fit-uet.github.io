@@ -39,7 +39,7 @@ async function session(browser: Browser, role: 'admin' | 'student' | 'lecturer' 
   const classes = (await (await context.request.get(`${previewOrigin}/api/me/classes`, { headers: { Authorization: `Bearer ${data.token}` } })).json()).classes;
   return { context, page, token: data.token, classes, errors };
 }
-async function openReport(page:Page){await feature(page,'students');await page.getByRole('row').filter({hasText:'24020001'}).getByRole('button',{name:/^(Chấm điểm|Xem bài nộp)$/}).click();}
+async function openReport(page:Page){await feature(page,'students');await page.getByRole('row').filter({hasText:'24020001'}).getByRole('button',{name:/^(Chấm điểm|Đã chấm|Xem bài nộp)/}).click();}
 
 function pdf() {
   const stream = 'BT /F1 18 Tf 30 350 Td (Academic project report) Tj ET';
@@ -447,7 +447,7 @@ test('functions load on demand, revisit with ETag, debounce searches and export 
     await feature(page,'settings');await expect(page.getByRole('heading',{name:'Thiết lập',exact:true})).toBeVisible();
     expect(calls.some(r=>/\/enrollments|\/submissions|chat-context|\/questions|import/.test(r.url))).toBe(false);
     await feature(page,'students');await expect(page.getByText('Sinh viên An',{exact:true})).toHaveCount(2);
-    expect(listResponses).toEqual([200]);const first=calls.find(r=>r.url.includes('/enrollments?'))!;expect(new URL(first.url).searchParams.get('projection')).toBe('students');
+    expect(listResponses).toEqual([200]);const first=calls.find(r=>r.url.includes('/enrollments?'))!;expect(new URL(first.url).searchParams.get('projection')).toBe('student-list');
     await feature(page,'plan');await expect(page.getByRole('heading',{name:'Kế hoạch',exact:true})).toBeVisible();await feature(page,'students');await expect.poll(()=>listResponses.length).toBe(2);expect(listResponses[1]).toBe(304);
     expect(calls.filter(r=>r.url.includes('/enrollments?')&&r.tag).at(-1)!.control).toBe('max-age=0');
     const beforeSearch=calls.filter(r=>r.url.includes('/enrollments?')).length;
@@ -943,6 +943,9 @@ test('student Drive sharing check hard-blocks private links and lecturers previe
   await expect(prevBtn).toBeEnabled();
   await prevBtn.click();
   await expect(modal.getByText('24020001',{exact:true})).toHaveCount(1);
+  await lecSession.page.keyboard.press('Escape');
+  await expect(modal).toHaveCount(0);
+  await expect(lecRow.getByRole('button',{name:'Đã chấm · 9.1',exact:true})).toBeVisible();
 
   expect([...svSession.errors,...lecSession.errors,...adminSession.errors]).toEqual([]);
  }finally{

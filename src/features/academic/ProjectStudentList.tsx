@@ -1,5 +1,5 @@
 import {lazy,Suspense,useEffect,useMemo,useRef,useState} from 'react';
-import {AlertCircle,ClipboardCheck,FileText} from 'lucide-react';
+import {AlertCircle,CheckCircle2,ClipboardCheck,FileText,Lock} from 'lucide-react';
 import {Button,FormField,toast} from '../../shared/ui';
 import {TOPIC_STATUS_NAMES} from '../../shared/academic';
 import type {ProjectPatch} from '../../../server/academic/projectList';
@@ -314,12 +314,17 @@ export function ProjectStudentList({token,page,refresh,importAction}:{token:stri
       )}{admin&&writable&&!e.submissionLockedAt&&!e.lockedAt&&(isEditing(e.id,'assignments')?rowActions(e,'assignments'):<button type="button" className="text-[#034ea1] underline disabled:opacity-50" disabled={busy} aria-label={`Sửa phân công ${e.studentId}`} onClick={()=>start(e,'assignments')}>Sửa phân công</button>)}</td>
       <td className="min-w-32 p-3 align-top">{names(e,'reviewer')}</td>
       {(() => {
-        const canGradeRow = e.myAssignment.some(r => r === 'primary' || r === 'reviewer');
+        const myRole = e.myAssignment.includes('primary') ? 'advisor' : e.myAssignment.includes('reviewer') ? 'reviewer' : null;
+        const canGradeRow = myRole !== null;
+        const pair = e.canSeeGrades ? (e.evaluations?.[v.id] || {}) : {};
+        const myScore = myRole ? pair[myRole]?.score : undefined;
+        const hasMyGrade = myScore != null;
+        const hasAnyGrade = e.canSeeGrades && (pair.advisor?.score != null || pair.reviewer?.score != null);
         const hasAnySubmission = Boolean(v.objectKey || v.slidesUrl || v.demoUrl);
         const showPartialBreakdown = v.state !== 'submitted' && hasAnySubmission;
         const initialTab = v.objectKey ? 'pdf' : v.slidesUrl ? 'slides' : v.demoUrl ? 'demo' : 'pdf';
         return (
-          <td className="min-w-40 p-3 align-top space-y-1.5">
+          <td className="min-w-44 p-3 align-top space-y-1.5">
             <RecordBadge tone={e.needsRevision || e.topicPermissions?.requiresResubmission ? 'warning' : v.state === 'submitted' ? 'success' : 'neutral'}>
               {e.needsRevision || e.topicPermissions?.requiresResubmission ? 'Cần nộp lại' : v.state === 'submitted' ? 'Đã nộp' : 'Chưa nộp đủ'}
             </RecordBadge>
@@ -332,16 +337,46 @@ export function ProjectStudentList({token,page,refresh,importAction}:{token:stri
                 <span className={v.demoUrl ? 'text-emerald-700 font-medium' : 'text-slate-400'}>Video {v.demoUrl ? '✓' : '—'}</span>
               </div>
             )}
+            {!canGradeRow && hasAnyGrade && (
+              <p className="text-[11px] text-slate-600 tabular-nums">
+                HD: <strong className="text-slate-800">{pair.advisor?.score != null ? pair.advisor.score.toFixed(1) : '—'}</strong>
+                {' · '}
+                NX: <strong className="text-slate-800">{pair.reviewer?.score != null ? pair.reviewer.score.toFixed(1) : '—'}</strong>
+              </p>
+            )}
             {(canGradeRow || hasAnySubmission) && (
               <div className="pt-0.5">
-                <Button
-                  size="sm"
-                  variant={canGradeRow ? 'tinted' : 'secondary'}
-                  leadingIcon={canGradeRow ? <ClipboardCheck size={13} /> : <FileText size={13} />}
-                  onClick={() => setPdf({ id: e.id, tab: initialTab })}
-                >
-                  {canGradeRow ? 'Chấm điểm' : 'Xem bài nộp'}
-                </Button>
+                {canGradeRow ? (
+                  hasMyGrade ? (
+                    <Button
+                      size="sm"
+                      variant="tinted-success"
+                      leadingIcon={e.lockedAt ? <Lock size={13} /> : <CheckCircle2 size={13} />}
+                      title={e.lockedAt ? 'Điểm đã khóa · Nhấn để xem lại bài nộp và điểm' : 'Bạn đã chấm điểm · Nhấn để xem lại hoặc chỉnh sửa'}
+                      onClick={() => setPdf({ id: e.id, tab: initialTab })}
+                    >
+                      Đã chấm · {myScore.toFixed(1)}
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="tinted"
+                      leadingIcon={<ClipboardCheck size={13} />}
+                      onClick={() => setPdf({ id: e.id, tab: initialTab })}
+                    >
+                      Chấm điểm
+                    </Button>
+                  )
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    leadingIcon={<FileText size={13} />}
+                    onClick={() => setPdf({ id: e.id, tab: initialTab })}
+                  >
+                    Xem bài nộp
+                  </Button>
+                )}
               </div>
             )}
             {writable && !e.lockedAt && (admin || e.myAssignment.some(r => r !== 'co')) && (
@@ -382,7 +417,7 @@ export function ProjectStudentList({token,page,refresh,importAction}:{token:stri
         const filters = new URLSearchParams(query);
         for (const k of ['tab', 'view', 'enrollmentId', 'panel']) filters.delete(k);
         filters.set('page', String(targetPage));
-        filters.set('projection', 'students');
+        filters.set('projection', 'student-list');
         if (query.get('view') === 'lecturer') {
           filters.set('lecturerId', String(meta.lecturers.find(l => l.email.toLowerCase() === actor.email.toLowerCase())?.id || -1));
         }
