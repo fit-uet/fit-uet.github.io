@@ -63,10 +63,10 @@ export function campaignModules(admin: boolean, student: boolean, internship: bo
 export function campaignQuery(current: URLSearchParams, patch: Record<string, string>) {
   const next = new URLSearchParams(current);
   if ('tab' in patch && patch.tab !== current.get('tab')) {
-    for (const key of ['status', 'page', 'enrollmentId', 'panel']) next.delete(key);
+    for (const key of ['status', 'page', 'enrollmentId', 'panel', 'sort', 'dir']) next.delete(key);
     if (!['reports', 'grades'].includes(patch.tab)) next.delete('advisor');
     if (current.get('view') !== 'lecturer') next.delete('view');
-  } else if (['courseCode', 'classId', 'lecturerId', 'status', 'topicStatus', 'advisor', 'q'].some(key => key in patch)) next.delete('page');
+  } else if (['courseCode', 'classId', 'lecturerId', 'status', 'topicStatus', 'advisor', 'q', 'sort', 'dir'].some(key => key in patch)) next.delete('page');
   for (const [key, value] of Object.entries(patch)) value ? next.set(key, value) : next.delete(key);
   return next;
 }

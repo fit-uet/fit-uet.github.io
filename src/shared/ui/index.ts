@@ -9,5 +9,7 @@ export { SegmentedControl } from './SegmentedControl';
 export type { SegmentedItem } from './SegmentedControl';
 export { ToastViewport, toast, pushToast, dismissToast, registerToastContainer } from './Toast';
 export type { ToastItem, ToastOptions, ToastVariant } from './Toast';
+export { SortableTh, cycleSort, compareSortValues } from './SortableHeader';
+export type { SortDirection, SortState } from './SortableHeader';
 export { cn } from './cn';
 

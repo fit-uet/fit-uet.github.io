@@ -5,11 +5,12 @@ import { apiFetch as fetch } from '../../../shared/utils/requestCache';
 import { useLegacyPage, useLegacyMembership } from '../../academic/LegacyListScope';
 
 import { useCampaignNavigate as useNavigate } from '../../academic/useCampaignNavigate';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Users, CheckCircle2, Download, FileText, MessageCircle, GraduationCap } from 'lucide-react';
 import { saveAs } from 'file-saver';
 
 import { API_BASE, saveXlsx, formatCourseCode, cleanStudentName } from '../../../shared';
+import { SortableTh, cycleSort, compareSortValues, type SortDirection, type SortState } from '../../../shared/ui';
 import { ReportReviewPanel, type ReviewTarget } from './ReportReviewPanel';
 
 export function LecturerHome({ user, token, initialCourseCode = '' }: { user: any, token: string; initialCourseCode?: string }) {
@@ -21,7 +22,12 @@ export function LecturerHome({ user, token, initialCourseCode = '' }: { user: an
   const [reviewIndex, setReviewIndex] = useState<number | null>(null);
 
   const [currentPage, setCurrentPage] = useLegacyPage();
-  const paging = useLegacyPager(token, '/api/lecturer/students', {page:currentPage,courseCode:initialCourseCode});
+  const [sortConfig, setSortConfig] = useState<SortState>(null);
+  const paging = useLegacyPager(token, '/api/lecturer/students', {page:currentPage,courseCode:initialCourseCode,sort:sortConfig?.key,direction:sortConfig?.dir});
+  const handleSort = (key: string, defaultDir: SortDirection) => {
+    setSortConfig(prev => cycleSort(prev, key, defaultDir));
+    setCurrentPage(1);
+  };
   const fetchStudents = async () => {
     setLoadingStudents(true);
     try {
@@ -107,8 +113,20 @@ export function LecturerHome({ user, token, initialCourseCode = '' }: { user: an
     };
   };
 
+  const sortedStudents = useMemo(() => {
+    if (paging.page || !sortConfig) return students;
+    const rankReport = (s?: string) => (s === 'accepted' ? 3 : s === 'submitted' ? 2 : s === 'needs_revision' ? 1 : 0);
+    const val = (s: any) => {
+      if (sortConfig.key === 'student_name') return cleanStudentName(s.student_name, s.student_id);
+      if (sortConfig.key === 'report_status') return rankReport(s.report_status);
+      if (sortConfig.key === 'contacted_at') return s.contacted_at || null;
+      return s[sortConfig.key] || '';
+    };
+    return [...students].sort((a, b) => compareSortValues(val(a), val(b), sortConfig.dir));
+  }, [students, paging.page, sortConfig]);
+
   const openReview = (student: any) => {
-    const idx = students.findIndex((s) => s.user_id === student.user_id);
+    const idx = sortedStudents.findIndex((s) => s.user_id === student.user_id);
     setReviewIndex(idx >= 0 ? idx : null);
   };
 
@@ -222,9 +240,9 @@ export function LecturerHome({ user, token, initialCourseCode = '' }: { user: an
 
   return (
     <>
-      {reviewIndex !== null && students[reviewIndex] && (
+      {reviewIndex !== null && sortedStudents[reviewIndex] && (
         <ReportReviewPanel
-          target={studentToReviewTarget(students[reviewIndex])}
+          target={studentToReviewTarget(sortedStudents[reviewIndex])}
           token={token}
           onClose={() => setReviewIndex(null)}
           onReportStatusChange={() => {
@@ -234,11 +252,11 @@ export function LecturerHome({ user, token, initialCourseCode = '' }: { user: an
             fetchStudents();
           }}
           currentIndex={reviewIndex}
-          totalCount={students.length}
+          totalCount={sortedStudents.length}
           onPrev={() => setReviewIndex((i) => (i !== null && i > 0 ? i - 1 : i))}
-          onNext={() => setReviewIndex((i) => (i !== null && i < students.length - 1 ? i + 1 : i))}
+          onNext={() => setReviewIndex((i) => (i !== null && i < sortedStudents.length - 1 ? i + 1 : i))}
           hasPrev={reviewIndex > 0}
-          hasNext={reviewIndex < students.length - 1}
+          hasNext={reviewIndex < sortedStudents.length - 1}
         />
       )}
       <div className="max-w-6xl mx-auto space-y-6">
@@ -319,23 +337,23 @@ export function LecturerHome({ user, token, initialCourseCode = '' }: { user: an
           <table className="w-full text-left border-collapse text-xs text-slate-600">
             <thead>
               <tr className="bg-slate-50/75 text-slate-700 font-semibold border-b border-slate-100 text-[10px] tracking-wider uppercase select-none">
-                <th className="p-4">Mã SV</th>
-                <th className="p-4">Họ tên</th>
-                <th className="p-4">Vai trò</th>
-                <th className="p-4">Nơi thực tập</th>
-                <th className="p-4">Tình trạng liên hệ</th>
-                <th className="p-4">Báo cáo</th>
+                <SortableTh label="Mã SV" sortKey="student_id" sort={sortConfig} onSort={handleSort} className="p-4" />
+                <SortableTh label="Họ tên" sortKey="student_name" sort={sortConfig} onSort={handleSort} className="p-4" />
+                <SortableTh label="Vai trò" sortKey="advisor_role" sort={sortConfig} onSort={handleSort} className="p-4" />
+                <SortableTh label="Nơi thực tập" sortKey="internship_place" sort={sortConfig} onSort={handleSort} className="p-4" />
+                <SortableTh label="Tình trạng liên hệ" sortKey="contacted_at" defaultDir="desc" sort={sortConfig} onSort={handleSort} className="p-4" />
+                <SortableTh label="Báo cáo" sortKey="report_status" defaultDir="desc" sort={sortConfig} onSort={handleSort} className="p-4" />
                 <th className="p-4">Liên hệ</th>
-                <th className="p-4">Môn học</th>
+                <SortableTh label="Môn học" sortKey="course_code" sort={sortConfig} onSort={handleSort} className="p-4" />
                 <th className="p-4">Trao đổi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loadingStudents ? (
                 <tr><td colSpan={9} className="p-10 text-center text-slate-500">Đang tải danh sách...</td></tr>
-              ) : students.length === 0 ? (
+              ) : sortedStudents.length === 0 ? (
                 <tr><td colSpan={9} className="p-10 text-center text-slate-500">Chưa có sinh viên được phân công.</td></tr>
-              ) : students.map((student: any) => (
+              ) : sortedStudents.map((student: any) => (
                 <tr key={student.assignment_id} className="hover:bg-slate-50/50 transition-colors align-top">
                   <td className="p-4 font-mono font-semibold text-slate-800">{student.student_id || '-'}</td>
                   <td className="p-4 font-semibold text-slate-800">{cleanStudentName(student.student_name, student.student_id)}</td>

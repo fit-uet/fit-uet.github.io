@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {CheckCircle2} from 'lucide-react';
-import {Button,FormField,toast} from '../../shared/ui';
+import {Button,FormField,SortableTh,cycleSort,toast,type SortDirection,type SortState} from '../../shared/ui';
 import type {EnrollmentView} from '../../shared/academic';
 import {academicApi,academicDownload} from './client';
 import {academicInput} from './form';
@@ -25,13 +25,24 @@ export function ProjectGrading({token,page,refresh}:{token:string;page:CampaignR
   const row=direction>0?rows.items[0]:rows.items.at(-1);if(row)select(row.id,target);
  };
  const index=page?.items.findIndex(e=>e.id===selected)??-1;
+ const sortKey=query.get('sort')||'';
+ const sortState:SortState=sortKey?{key:sortKey,dir:query.get('dir')==='desc'?'desc':'asc'}:null;
+ const handleSort=(key:string,defaultDir:SortDirection)=>{const next=cycleSort(sortState,key,defaultDir);editQuery({sort:next?.key||'',dir:next?.dir||'',page:''});};
  return <section aria-label="Chấm điểm" className="space-y-4">
   <CampaignToolbarActions><Button size="sm" onClick={exportFile}>Xuất bảng điểm XLSX</Button></CampaignToolbarActions>
   {selected?<ProjectGradingEditor key={`${meta.campaign.id}:${actor.role}:${selected}`} token={token} id={selected} rowRevision={page?.items.find(e=>e.id===selected)?.revision} refresh={refresh}
     previous={!!page&&(index>0||page.page>1)} next={!!page&&(index>=0&&index<page.items.length-1||page.page<page.totalPages)} move={move} close={()=>editQuery({enrollmentId:'',panel:''})}/>:<>
    {page?.gradingSummary&&<div aria-label="Tiến độ chấm điểm" className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">{[['GVHD đã nộp',page.gradingSummary.advisorSubmitted],['GVNX đã nộp',page.gradingSummary.reviewerSubmitted],['Đủ hai phần điểm',page.gradingSummary.completed],['Đã khóa',page.gradingSummary.locked]].map(([label,value])=><div key={label} className="rounded-xl border border-slate-200 bg-white p-3"><p className="text-slate-500">{label}</p><strong className="block text-lg mt-1">{value} / {page.total}</strong></div>)}</div>}
    <p className="text-xs text-slate-500">Chọn một sinh viên trong danh sách để xem báo cáo và nhập đánh giá (tỷ trọng: GVHD 60%, GVNX 40%).</p>
-   <div className="overflow-hidden rounded-xl border border-slate-200 bg-white"><div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="bg-slate-50 text-slate-500"><tr>{['Sinh viên','Học phần/lớp','Bài nộp','GVHD / GVNX','Điểm GVHD — 60%','Điểm GVNX — 40%','Tổng kết'].map(label=><th key={label} className="whitespace-nowrap p-3">{label}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{page?.items.map(e=>{
+   <div className="overflow-hidden rounded-xl border border-slate-200 bg-white"><div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="bg-slate-50 text-slate-500"><tr>{([
+     ['Sinh viên','student','asc'],
+     ['Học phần/lớp','class','asc'],
+     ['Bài nộp','submission','desc'],
+     ['GVHD / GVNX','advisor','asc'],
+     ['Điểm GVHD — 60%','advisorScore','desc'],
+     ['Điểm GVNX — 40%','reviewerScore','desc'],
+     ['Tổng kết','finalScore','desc'],
+   ] as const).map(([label,key,defaultDir])=><SortableTh key={label} label={label} sortKey={key} defaultDir={defaultDir} sort={sortState} onSort={handleSort} className="whitespace-nowrap p-3 font-semibold"/>)}</tr></thead><tbody className="divide-y divide-slate-100">{page?.items.map(e=>{
     const pair=e.evaluations?.[e.versions.at(-1)!.id]||{},v=e.versions.at(-1)!;
     return <tr key={e.id} id={'project-grade-row-'+e.id} className="hover:bg-blue-50/30"><td className="min-w-40 p-3 align-top"><button type="button" className="font-semibold text-[#034ea1] underline text-left" onClick={()=>select(e.id)}>{e.name}</button><p className="text-slate-500 mt-1">{e.studentId}</p>{actor.role!=='admin'&&<p className="text-slate-500">{e.myAssignment.map(r=>r==='primary'?'GVHD':r==='reviewer'?'GVNX':'Đồng HD · Chỉ xem bài').join(', ')}</p>}</td>
      <td className="p-3 align-top whitespace-nowrap">{e.courseCode}<p className="text-slate-500">{e.classCode}</p></td>

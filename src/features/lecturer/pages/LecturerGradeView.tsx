@@ -9,6 +9,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { RefreshCw, FileText, Download, ChevronLeft, Award, Clock, AlertCircle, Lock, Users, CheckCircle2 } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import { API_BASE, PageDescriptionTooltip, CACHE_TTL, cachedJsonFetch } from '../../../shared';
+import { SortableTh, cycleSort, compareSortValues, type SortDirection, type SortState } from '../../../shared/ui';
 import { ReportReviewPanel, type ReviewTarget } from './ReportReviewPanel';
 
 const SCORE_FIELDS = ['progress_score', 'report_score', 'company_score'] as const;
@@ -25,7 +26,12 @@ export function LecturerGradeView({ token, user, initialCourseCode = '' }: { tok
   const [scoreErrors, setScoreErrors] = useState<Record<string, string>>({});
 
   const [currentPage,setCurrentPage] = useLegacyPage();
-  const paging = useLegacyPager(token, '/api/lecturer/grades', {page:currentPage,courseCode:initialCourseCode});
+  const [sortConfig, setSortConfig] = useState<SortState>(null);
+  const paging = useLegacyPager(token, '/api/lecturer/grades', {page:currentPage,courseCode:initialCourseCode,sort:sortConfig?.key,direction:sortConfig?.dir});
+  const handleSort = (key: string, defaultDir: SortDirection) => {
+    setSortConfig(prev => cycleSort(prev, key, defaultDir));
+    setCurrentPage(1);
+  };
   const fetchGrades = () => {
     setLoadingGrades(true);
     paging.load()
@@ -221,6 +227,19 @@ export function LecturerGradeView({ token, user, initialCourseCode = '' }: { tok
     };
   };
 
+  const sortedGrades = useMemo(() => {
+    if (paging.page || !sortConfig) return grades;
+    const rankReport = (s?: string) => (s === 'accepted' ? 3 : s === 'submitted' ? 2 : s === 'needs_revision' ? 1 : 0);
+    const num = (v: any) => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+    const val = (r: any) => {
+      if (sortConfig.key === 'student') return `${r.student_name || ''} ${r.student_id || ''}`;
+      if (sortConfig.key === 'report_status') return rankReport(r.report_status);
+      if (['progress_score', 'report_score', 'company_score', 'final_score'].includes(sortConfig.key)) return num(r[sortConfig.key]);
+      return r[sortConfig.key] || '';
+    };
+    return [...grades].sort((a, b) => compareSortValues(val(a), val(b), sortConfig.dir));
+  }, [grades, paging.page, sortConfig]);
+
   const openReviewByIndex = (index: number) => {
     setReviewIndex(index);
   };
@@ -232,7 +251,7 @@ export function LecturerGradeView({ token, user, initialCourseCode = '' }: { tok
   };
 
   const handleNextStudent = () => {
-    if (reviewIndex !== null && reviewIndex < grades.length - 1) {
+    if (reviewIndex !== null && reviewIndex < sortedGrades.length - 1) {
       setReviewIndex(reviewIndex + 1);
     }
   };
@@ -247,19 +266,19 @@ export function LecturerGradeView({ token, user, initialCourseCode = '' }: { tok
   return (
     <>
       {/* Review Panel overlay */}
-      {reviewIndex !== null && grades[reviewIndex] && (
+      {reviewIndex !== null && sortedGrades[reviewIndex] && (
         <ReportReviewPanel
-          target={rowToReviewTarget(grades[reviewIndex])}
+          target={rowToReviewTarget(sortedGrades[reviewIndex])}
           token={token}
           onClose={() => setReviewIndex(null)}
           onReportStatusChange={fetchGrades}
           onGradeChange={fetchGrades}
           currentIndex={reviewIndex}
-          totalCount={grades.length}
+          totalCount={sortedGrades.length}
           onPrev={handlePrevStudent}
           onNext={handleNextStudent}
           hasPrev={reviewIndex > 0}
-          hasNext={reviewIndex < grades.length - 1}
+          hasNext={reviewIndex < sortedGrades.length - 1}
           windowClosed={gradingWindowStatus.status !== 'open'}
           windowMessage={gradingWindowStatus.message}
         />
@@ -392,13 +411,13 @@ export function LecturerGradeView({ token, user, initialCourseCode = '' }: { tok
             <table className="w-full text-left text-xs text-[#334155]">
               <thead className="bg-[#f8fafc] text-[11px] uppercase font-bold text-[#64748b] tracking-wider border-b border-black/[0.05] select-none">
                 <tr>
-                  <th className="px-5 py-3.5">Sinh viên</th>
-                  <th className="px-5 py-3.5">Nơi thực tập</th>
-                  <th className="px-5 py-3.5">Báo cáo & Trạng thái</th>
-                  <th className="px-5 py-3.5 text-center">20% Định kỳ</th>
-                  <th className="px-5 py-3.5 text-center">20% Báo cáo</th>
-                  <th className="px-5 py-3.5 text-center" title="Đánh giá của DN/GVHD (nếu thực tập ở Trường)">60% Doanh nghiệp</th>
-                  <th className="px-5 py-3.5 text-center">Tổng</th>
+                  <SortableTh label="Sinh viên" sortKey="student" sort={sortConfig} onSort={handleSort} className="px-5 py-3.5" />
+                  <SortableTh label="Nơi thực tập" sortKey="internship_place" sort={sortConfig} onSort={handleSort} className="px-5 py-3.5" />
+                  <SortableTh label="Báo cáo & Trạng thái" sortKey="report_status" defaultDir="desc" sort={sortConfig} onSort={handleSort} className="px-5 py-3.5" />
+                  <SortableTh label="20% Định kỳ" sortKey="progress_score" defaultDir="desc" align="center" sort={sortConfig} onSort={handleSort} className="px-5 py-3.5" />
+                  <SortableTh label="20% Báo cáo" sortKey="report_score" defaultDir="desc" align="center" sort={sortConfig} onSort={handleSort} className="px-5 py-3.5" />
+                  <SortableTh label="60% Doanh nghiệp" sortKey="company_score" defaultDir="desc" align="center" sort={sortConfig} onSort={handleSort} className="px-5 py-3.5" title="Đánh giá của DN/GVHD (nếu thực tập ở Trường)" />
+                  <SortableTh label="Tổng" sortKey="final_score" defaultDir="desc" align="center" sort={sortConfig} onSort={handleSort} className="px-5 py-3.5" />
                   <th className="px-5 py-3.5 text-right">Nhận xét & Thao tác</th>
                 </tr>
               </thead>
@@ -409,14 +428,14 @@ export function LecturerGradeView({ token, user, initialCourseCode = '' }: { tok
                       Đang tải bảng điểm học phần...
                     </td>
                   </tr>
-                ) : grades.length === 0 ? (
+                ) : sortedGrades.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="px-5 py-16 text-center text-[#64748b]">
                       Chưa có sinh viên trong danh sách phụ trách.
                     </td>
                   </tr>
                 ) : (
-                  grades.map((row: any, idx: number) => {
+                  sortedGrades.map((row: any, idx: number) => {
                     const edit = gradeEdits[String(row.user_id)] || {};
                     const disabled = !!row.locked_at || gradingWindowStatus.status !== 'open';
                     const hasReport = !!row.report_status;

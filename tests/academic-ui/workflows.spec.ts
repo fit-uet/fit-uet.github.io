@@ -1047,3 +1047,38 @@ test('global floating toasts display success, error and dismiss controls across 
   await context.close();
  }
 });
+
+test('project student list and grading tables sort via backend query params and cycle sort directions',async({browser})=>{
+ const {page,context,classes,errors}=await session(browser,'admin');
+ const c=classes.find(x=>x.courseCode==='INT3132')!;
+ try{
+  await page.goto(`/#/campaigns/${c.campaignId}?tab=students&classId=${c.id}`);
+  const studentHeader=page.getByRole('columnheader',{name:'Sinh viên',exact:true});
+  await expect(studentHeader).toHaveAttribute('aria-sort','none');
+  await studentHeader.getByRole('button',{name:'Sinh viên',exact:true}).click();
+  await expect(studentHeader).toHaveAttribute('aria-sort','ascending');
+  await expect(page).toHaveURL(/sort=student&dir=asc/);
+  const firstAsc=await page.locator('tbody tr').first().innerText();
+  await studentHeader.getByRole('button',{name:'Sinh viên',exact:true}).click();
+  await expect(studentHeader).toHaveAttribute('aria-sort','descending');
+  await expect(page).toHaveURL(/sort=student&dir=desc/);
+  const firstDesc=await page.locator('tbody tr').first().innerText();
+  expect(firstDesc).not.toBe(firstAsc);
+  await studentHeader.getByRole('button',{name:'Sinh viên',exact:true}).click();
+  await expect(studentHeader).toHaveAttribute('aria-sort','none');
+  await expect(page).not.toHaveURL(/sort=/);
+
+  await feature(page,'grades');
+  const finalHeader=page.getByRole('columnheader',{name:'Tổng kết',exact:true});
+  await expect(finalHeader).toHaveAttribute('aria-sort','none');
+  await finalHeader.getByRole('button',{name:'Tổng kết',exact:true}).click();
+  await expect(finalHeader).toHaveAttribute('aria-sort','descending');
+  await expect(page).toHaveURL(/sort=finalScore&dir=desc/);
+  await finalHeader.getByRole('button',{name:'Tổng kết',exact:true}).click();
+  await expect(finalHeader).toHaveAttribute('aria-sort','ascending');
+  await expect(page).toHaveURL(/sort=finalScore&dir=asc/);
+  expect(errors).toEqual([]);
+ }finally{
+  await context.close();
+ }
+});

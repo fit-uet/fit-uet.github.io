@@ -28,9 +28,13 @@ export async function legacyRows(req: any, sql: string, args: any[] = [], option
   const sortMap:Record<string,string>={student_id:'student_id',student_name:name,student:`COALESCE(${name},'')||' '||COALESCE(student_id,'')`};
   if(req.path==='/api/admin/advisor-assignments')sortMap.primary_assignments='primary_assignment_names';
   if(req.path==='/api/admin/advisor-requests')Object.assign(sortMap,{lecturer:"COALESCE(lecturer_name,lecturer_name_text,'')||' '||COALESCE(co_lecturer_name,co_lecturer_name_text,'')",request_status:"COALESCE(status,'')||' '||COALESCE(quota_status,'')",student_note:'student_note'});
-  for (const key of ['email','class_name','course_code','confirmed_at','internship_type','internship_place','report_submitted_at','grade_status','school_lecturer','dob','phone','personal_email','company_name','note','created_at','sent_to_company_at','status','review_comment']) if(sql.includes(key))sortMap[key]=key;
+  for (const key of ['email','class_name','course_code','confirmed_at','internship_type','internship_place','report_submitted_at','grade_status','school_lecturer','dob','phone','personal_email','company_name','note','created_at','sent_to_company_at','status','review_comment','primary_advisors','advisor_role','contacted_at','progress_score','report_score','company_score','final_score']) if(sql.includes(key))sortMap[key]=key;
+  if(sql.includes('report_status'))sortMap.report_status="CASE COALESCE(report_status,'missing') WHEN 'accepted' THEN 3 WHEN 'submitted' THEN 2 WHEN 'needs_revision' THEN 1 ELSE 0 END";
+  if(sql.includes('grade_status'))sortMap.grade_status="CASE COALESCE(grade_status,'missing') WHEN 'submitted' THEN 2 WHEN 'draft' THEN 1 ELSE 0 END";
   if(req.path==='/api/admin/final-internships')sortMap.internship_place="CASE WHEN company_name='Công ty khác' THEN other_company_name ELSE company_name END";
-  Object.assign(sortMap,options.sort);const sort=sortMap[String(q.sort)]||'student_id';const direction=q.direction==='desc'?'DESC':'ASC';
+  Object.assign(sortMap,options.sort);const sortKey=String(q.sort||'');const sort=sortMap[sortKey]||'student_id';const direction=q.direction==='desc'?'DESC':'ASC';
+  const nullsLastKeys=new Set(['final_score','progress_score','report_score','company_score','report_submitted_at','contacted_at','primary_advisors','internship_place']);
+  const orderClause=nullsLastKeys.has(sortKey)&&sortMap[sortKey]?`CASE WHEN ${sort} IS NULL OR CAST(${sort} AS TEXT)='' THEN 1 ELSE 0 END ASC, ${sort} ${direction}`:`${sort} ${direction}`;
   const cte=`WITH source AS (${sql.replace(/;\s*$/,'')}), filtered AS (SELECT * FROM source ${filters.length?'WHERE '+filters.join(' AND '):''})`;
   const stats=[`count(*) total`,`count(DISTINCT student_id) studentCount`];
   if(sql.includes('contacted_at'))stats.push(`sum(CASE WHEN contacted_at IS NULL THEN 1 ELSE 0 END) uncontacted`);
@@ -43,7 +47,7 @@ export async function legacyRows(req: any, sql: string, args: any[] = [], option
   if(sql.includes('primary_assignments'))stats.push(`sum(CASE WHEN COALESCE(primary_assignments,'')='' THEN 1 ELSE 0 END) unassigned`);
   if(sql.includes('primary_advisors'))stats.push(`json_group_array(DISTINCT primary_advisors) advisorOptions`);
   if(q.classId)stats.push(`(SELECT count(*) FROM academic_classes WHERE id=? AND json_extract(data,'$.legacy')=1) validClass`);
-  const results=await db.batch([{sql:`${cte} SELECT ${stats.join(',')} FROM filtered`,args:[...args,...values,...(q.classId?[String(q.classId)]:[])]},{sql:`${cte} SELECT * FROM filtered ORDER BY ${sort} ${direction},student_id ASC LIMIT ? OFFSET ?`,args:[...args,...values,limit,(page-1)*limit]}],'read');
+  const results=await db.batch([{sql:`${cte} SELECT ${stats.join(',')} FROM filtered`,args:[...args,...values,...(q.classId?[String(q.classId)]:[])]},{sql:`${cte} SELECT * FROM filtered ORDER BY ${orderClause},student_id ASC LIMIT ? OFFSET ?`,args:[...args,...values,limit,(page-1)*limit]}],'read');
   const rows=(result:any)=>result.rows||result.results||[];
   const summary=rows(results[0])[0];if(q.classId&&!summary?.validClass){req.legacyFilterError=true;return [];}
   req.legacyPage={total:Number(summary?.total||0),studentCount:Number(summary?.studentCount||0),page,limit,totalPages:Math.max(1,Math.ceil(Number(summary?.total||0)/limit)),summary};

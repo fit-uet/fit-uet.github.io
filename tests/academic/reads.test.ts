@@ -188,3 +188,27 @@ test('unread count endpoint logic returns counts without notification bodies or 
   const sql="SELECT id user_id,student_id,name student_name,email,class_name,CASE WHEN student_id='24020079' THEN 'Alpha' ELSE 'Zulu' END primary_assignment_names, '1|GV|gv@vnu.edu.vn|' primary_assignments FROM users WHERE role='student'";
   const rows=await legacyRows(req,sql);assert.equal(rows[0].student_id,'24020079');assert.equal(req.legacyPage.total,80);
  });
+
+ test('academic campaign sorting orders globally with nulls last, blocks invalid keys and never leaks hidden grades',async()=>{
+  const asc=await readCampaignEnrollments(admin,campaignId,{projection:'grades',sort:'advisorScore',dir:'asc',limit:100});
+  const desc=await readCampaignEnrollments(admin,campaignId,{projection:'grades',sort:'advisorScore',dir:'desc',limit:100});
+  const hasAdvisor=(e:any)=>e.evaluations?.[e.versions[0].id]?.advisor?.score!=null;
+  assert.equal(hasAdvisor(asc.items[0]),true);assert.equal(hasAdvisor(asc.items.at(-1)),false);
+  assert.equal(hasAdvisor(desc.items[0]),true);assert.equal(hasAdvisor(desc.items.at(-1)),false);
+
+  const byFinal=await readCampaignEnrollments(admin,campaignId,{projection:'grades',sort:'finalScore',dir:'desc',limit:100});
+  assert.ok(byFinal.items[0].finalScore!=null);assert.equal(byFinal.items.at(-1).finalScore,null);
+
+  const byStudentDesc=await readCampaignEnrollments(admin,campaignId,{projection:'student-list',sort:'student_id',dir:'desc',limit:5});
+  assert.ok(byStudentDesc.items[0].studentId > byStudentDesc.items[1].studentId);
+
+  const studentOwn=await readCampaignEnrollments(sv,campaignId,{projection:'grades',sort:'finalScore',dir:'desc'});
+  assert.equal(studentOwn.items.length,2);assert.ok(studentOwn.items.every(e=>!('finalScore' in e)&&!('evaluations' in e)));
+
+  await assert.rejects(readCampaignEnrollments(admin,campaignId,{projection:'student-list',sort:'drop_table'}),{code:'INVALID_SORT'});
+
+  const legacyScoreReq:any={path:'/api/admin/grades',query:{pagination:'1',limit:'5',sort:'final_score',direction:'asc'}};
+  const legacyScoreSql="SELECT id user_id,student_id,name student_name,email,class_name,CASE WHEN student_id='24020005' THEN 6.5 WHEN student_id='24020006' THEN 9.2 ELSE NULL END final_score FROM users WHERE role='student'";
+  const scoreRows=await legacyRows(legacyScoreReq,legacyScoreSql);
+  assert.equal(scoreRows[0].student_id,'24020005');assert.equal(scoreRows[1].student_id,'24020006');assert.equal(scoreRows[2].final_score,null);
+ });

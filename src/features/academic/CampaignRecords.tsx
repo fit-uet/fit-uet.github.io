@@ -4,7 +4,7 @@ import {
   FileText, Download, Eye, UserCheck, CheckCircle2, Clock, AlertCircle,
   Lock, Users, Award, ExternalLink, Presentation, Video
 } from 'lucide-react';
-import { Button, Badge, type BadgeVariant } from '../../shared/ui';
+import { Button, Badge, SortableTh, cycleSort, type BadgeVariant, type SortDirection, type SortState } from '../../shared/ui';
 import type { LecturerInfo } from '../../shared/academic';
 import { TOPIC_STATUS_NAMES } from '../../shared/academic';
 import {
@@ -402,15 +402,16 @@ export function CampaignRecords({
     );
   };
 
-  const columns: { title: string; render: (e: CampaignRecord) => ReactNode }[] = [
-    { title: 'Sinh viên', render: studentCell },
-    { title: 'Học phần / lớp', render: subjectCell }
+  const columns: { title: string; sortKey?: string; defaultDir?: SortDirection; render: (e: CampaignRecord) => ReactNode }[] = [
+    { title: 'Sinh viên', sortKey: 'student', render: studentCell },
+    { title: 'Học phần / lớp', sortKey: 'class', render: subjectCell }
   ];
 
   if (tab === 'assignments') {
     columns.push(
       {
         title: 'GVHD chính',
+        sortKey: 'advisor',
         render: e => {
           const names = lecturerNames(e, lecturers, 'primary');
           const isAssigned = names !== 'Chưa phân công';
@@ -432,6 +433,7 @@ export function CampaignRecords({
     if (project) {
       columns.push({
         title: 'GV nhận xét',
+        sortKey: 'reviewer',
         render: e => {
           const names = lecturerNames(e, lecturers, 'reviewer');
           const isAssigned = names !== 'Chưa phân công';
@@ -450,6 +452,7 @@ export function CampaignRecords({
     }
     columns.push({
       title: 'Đề tài',
+      sortKey: 'topic',
       render: e => (
         <div className="max-w-xs">
           <p className="text-xs font-medium text-slate-900 line-clamp-2" title={e.topic || 'Chưa khai đề tài'}>
@@ -462,6 +465,7 @@ export function CampaignRecords({
     columns.push(
       {
         title: 'Đề tài / GVHD',
+        sortKey: 'topic',
         render: e => (
           <div className="max-w-sm">
             <p className="text-xs font-semibold text-slate-900 line-clamp-2" title={e.topic || 'Chưa khai đề tài'}>
@@ -473,7 +477,7 @@ export function CampaignRecords({
           </div>
         )
       },
-      { title: 'Báo cáo PDF', render: reportCell }
+      { title: 'Báo cáo PDF', sortKey: 'submission', defaultDir: 'desc', render: reportCell }
     );
     if (project) {
       columns.push({
@@ -513,6 +517,8 @@ export function CampaignRecords({
     }
     columns.push({
       title: 'Nộp lúc',
+      sortKey: 'submittedAt',
+      defaultDir: 'desc',
       render: e => {
         const lastV = e.versions.at(-1);
         return lastV?.submittedAt ? (
@@ -529,6 +535,8 @@ export function CampaignRecords({
       columns.push(
         {
           title: 'GVHD (60%)',
+          sortKey: 'advisorScore',
+          defaultDir: 'desc',
           render: (e: CampaignRecord) => {
             const lastV = e.versions.at(-1);
             const score = e.canSeeGrades && lastV ? e.evaluations?.[lastV.id]?.advisor?.score : undefined;
@@ -546,6 +554,8 @@ export function CampaignRecords({
         },
         {
           title: 'GVNX (40%)',
+          sortKey: 'reviewerScore',
+          defaultDir: 'desc',
           render: (e: CampaignRecord) => {
             const lastV = e.versions.at(-1);
             const score = e.canSeeGrades && lastV ? e.evaluations?.[lastV.id]?.reviewer?.score : undefined;
@@ -565,11 +575,13 @@ export function CampaignRecords({
     } else {
       columns.push(
         ...([
-          ['progress', 'Tiến độ (20%)'],
-          ['report', 'Báo cáo (20%)'],
-          ['company', 'Đơn vị/GV (60%)']
-        ] as const).map(([key, title]) => ({
+          ['progress', 'Tiến độ (20%)', 'progressScore'],
+          ['report', 'Báo cáo (20%)', 'reportScore'],
+          ['company', 'Đơn vị/GV (60%)', 'companyScore']
+        ] as const).map(([key, title, sortKey]) => ({
           title,
+          sortKey,
+          defaultDir: 'desc' as const,
           render: (e: CampaignRecord) => (
             <span className="font-semibold text-slate-800">
               {e.canSeeGrades ? e.internshipGrade?.[key]?.toFixed(1) ?? '—' : '—'}
@@ -581,6 +593,8 @@ export function CampaignRecords({
     columns.push(
       {
         title: 'Tổng kết',
+        sortKey: 'finalScore',
+        defaultDir: 'desc',
         render: e => {
           if (!e.canSeeGrades || e.finalScore == null) return <span className="text-slate-400 font-bold">—</span>;
           const letter = toLetterGrade(e.finalScore);
@@ -600,6 +614,8 @@ export function CampaignRecords({
       },
       {
         title: 'Trạng thái',
+        sortKey: 'gradeStatus',
+        defaultDir: 'desc',
         render: e => {
           if (e.gradeStatus === 'locked') {
             return (
@@ -650,14 +666,17 @@ export function CampaignRecords({
     columns.push(
       {
         title: 'Nơi thực tập chính thức',
+        sortKey: 'finalInternship',
         render: e => <span className="font-semibold text-xs text-slate-800">{e.finalInternship?.companyName || 'Chưa xác nhận'}</span>
       },
       {
         title: 'Loại',
+        sortKey: 'internshipType',
         render: e => <span className="text-xs text-slate-600">{e.finalInternship ? (e.finalInternship.type === 'school' ? 'Tại trường' : 'Doanh nghiệp') : '—'}</span>
       },
       {
         title: 'GVHD',
+        sortKey: 'advisor',
         render: e => <span className="text-xs text-slate-700">{lecturerNames(e, lecturers, 'primary')}</span>
       }
     );
@@ -677,15 +696,17 @@ export function CampaignRecords({
       },
       {
         title: 'Đề tài',
+        sortKey: 'topic',
         render: e => <p className="text-xs font-medium text-slate-800 max-w-sm line-clamp-2">{e.topic || <span className="text-slate-400 italic">Chưa khai đề tài</span>}</p>
       },
-      { title: 'Báo cáo', render: reportCell }
+      { title: 'Báo cáo', sortKey: 'submission', defaultDir: 'desc', render: reportCell }
     );
   } else {
     // tab === 'students'
     columns.push(
       {
         title: 'Liên hệ',
+        sortKey: 'email',
         render: e => (
           <a className="text-xs text-slate-600 hover:text-[#034ea1] hover:underline font-mono" href={`mailto:${e.email}`}>
             {e.email}
@@ -694,6 +715,7 @@ export function CampaignRecords({
       },
       {
         title: 'Đề tài',
+        sortKey: 'topic',
         render: e => (
           <p className="text-xs font-medium text-slate-800 max-w-sm line-clamp-2" title={e.topic || 'Chưa khai đề tài'}>
             {e.topic || <span className="text-slate-400 italic">Chưa khai đề tài</span>}
@@ -702,6 +724,7 @@ export function CampaignRecords({
       },
       {
         title: 'Tư cách',
+        sortKey: 'status',
         render: e => (
           <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
             e.status === 'active' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600'
@@ -716,6 +739,8 @@ export function CampaignRecords({
   if (project) {
     columns.push({
       title: 'Duyệt đề tài',
+      sortKey: 'topicStatus',
+      defaultDir: 'desc',
       render: e => {
         const status = e.topicReview?.status || 'unregistered';
         return (
@@ -750,6 +775,13 @@ export function CampaignRecords({
     ? { mode: 'reports', label: 'Xem báo cáo', icon: Eye }
     : { mode: 'profile', label: 'Mở hồ sơ', icon: FileText };
 
+  const sortKey = query.get('sort') || '';
+  const sortState: SortState = sortKey ? { key: sortKey, dir: query.get('dir') === 'desc' ? 'desc' : 'asc' } : null;
+  const handleSort = (key: string, defaultDir: SortDirection) => {
+    const next = cycleSort(sortState, key, defaultDir);
+    editQuery({ sort: next?.key || '', dir: next?.dir || '', page: '' });
+  };
+
   return (
     <div className="space-y-4">
       {/* Apple Executive KPI Row */}
@@ -768,11 +800,23 @@ export function CampaignRecords({
           <table className="w-full text-xs text-left">
             <thead className="bg-[#f8fafc] text-[11px] uppercase font-bold text-[#64748b] tracking-wider border-b border-black/[0.05] select-none">
               <tr>
-                {columns.map(column => (
-                  <th className="px-4 py-3.5 font-bold whitespace-nowrap" key={column.title}>
-                    {column.title}
-                  </th>
-                ))}
+                {columns.map(column =>
+                  column.sortKey ? (
+                    <SortableTh
+                      key={column.title}
+                      label={column.title}
+                      sortKey={column.sortKey}
+                      defaultDir={column.defaultDir}
+                      sort={sortState}
+                      onSort={handleSort}
+                      className="px-4 py-3.5 font-bold whitespace-nowrap"
+                    />
+                  ) : (
+                    <th className="px-4 py-3.5 font-bold whitespace-nowrap" key={column.title}>
+                      {column.title}
+                    </th>
+                  ),
+                )}
                 <th className="px-4 py-3.5 text-right font-bold whitespace-nowrap">Thao tác</th>
               </tr>
             </thead>

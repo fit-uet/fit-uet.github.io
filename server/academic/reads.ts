@@ -74,6 +74,7 @@ const argsFor = (actor: AuthenticatedUser, id = '', enrollmentId = '') => [actor
 
 export async function readContext(actor: AuthenticatedUser, id = '', section = 'full', enrollmentId = '', pageQuery?:Record<string,any>,accessOnly=false) {
   const pageFilter = pageQuery ? listFilter(pageQuery) : null;
+  const pageOrder = pageQuery ? orderBySql(pageQuery) : 'student_id ASC, classCode ASC';
   const membershipOnly=accessOnly||!enrollmentId&&!pageQuery&&!['overview','full'].includes(section);
   const records=membershipOnly?'membership':'records';
   const cte=buildRecordCte(membershipOnly,enrollmentId?'enrollment':actor.role==='student'?'student':'class')+`,
@@ -103,7 +104,7 @@ export async function readContext(actor: AuthenticatedUser, id = '', section = '
     UNION ALL SELECT 'unmapped',json_object('value',CASE WHEN (SELECT role FROM actor)='student' AND NOT EXISTS(SELECT 1 FROM academic_enrollments WHERE json_extract(data,'$.legacy')=1 AND lower(json_extract(data,'$.email'))=(SELECT email FROM actor)) THEN 1 ELSE 0 END)
     UNION ALL SELECT 'settings',json_object('key',key,'value',value) FROM settings WHERE EXISTS(SELECT 1 FROM academic_campaigns p WHERE json_extract(p.data,'$.legacy')=1 AND ((SELECT campaignId FROM actor)='' OR p.id=(SELECT campaignId FROM actor)))
     ${pageFilter?`UNION ALL SELECT 'pageCount',json_object('total',count(*),'studentCount',count(DISTINCT student_id)${gradingSummary}) FROM records WHERE ${pageFilter.sql}
-    UNION ALL SELECT 'pageItem',j FROM (SELECT * FROM records WHERE ${pageFilter.sql} ORDER BY student_id,classCode ${pageQuery.__all?'':'LIMIT ? OFFSET ?'})`:''}`.split(/\n\s*UNION ALL /),cte), args: [...argsFor(actor, id, enrollmentId),...(pageFilter?[...pageFilter.args,...pageFilter.args,...(pageQuery.__all?[]:[limit,(page-1)*limit])]:[])] })).rows;
+    UNION ALL SELECT 'pageItem',j FROM (SELECT * FROM records WHERE ${pageFilter.sql} ORDER BY ${pageOrder} ${pageQuery.__all?'':'LIMIT ? OFFSET ?'})`:''}`.split(/\n\s*UNION ALL /),cte), args: [...argsFor(actor, id, enrollmentId),...(pageFilter?[...pageFilter.args,...pageFilter.args,...(pageQuery.__all?[]:[limit,(page-1)*limit])]:[])] })).rows;
   const s: Snapshot = { revision: 0, campaigns: [], semesters: [], classes: [], enrollments: [], quotas: [], lecturers: [] };
   const counts = new Map<string, any>(), classCounts = new Map<string, number>(); let unmapped = false, targetExists = false; let pageCount:{total:number;studentCount:number}|undefined;
   const settings: any[] = []; const enrolledClasses = new Set<string>();
@@ -222,6 +223,41 @@ function listFilter(query: Record<string, any>) {
   }
   return {sql:filters.join(' AND '),args};
 }
+const advisorNameSql = `COALESCE((SELECT l.name FROM lecturers l WHERE l.id = (SELECT json_extract(a.value,'$.lecturerId') FROM json_each(json_extract(j,'$.assignments')) a WHERE json_extract(a.value,'$.role')='primary' LIMIT 1)), '')`;
+const reviewerNameSql = `COALESCE((SELECT l.name FROM lecturers l WHERE l.id = (SELECT json_extract(a.value,'$.lecturerId') FROM json_each(json_extract(j,'$.assignments')) a WHERE json_extract(a.value,'$.role')='reviewer' LIMIT 1)), '')`;
+const finalScoreSql = `CASE WHEN canSeeGrades!=1 THEN NULL WHEN courseCode IN ('INT3131','INT3132') THEN CASE WHEN complete=1 THEN ROUND(CAST(json_extract(advisor,'$.score') AS REAL)*0.6 + CAST(json_extract(reviewer,'$.score') AS REAL)*0.4, 1) ELSE NULL END WHEN json_extract(j,'$.internshipGrade') IS NOT NULL THEN ROUND(CAST(json_extract(j,'$.internshipGrade.progress') AS REAL)*0.2 + CAST(json_extract(j,'$.internshipGrade.report') AS REAL)*0.2 + CAST(json_extract(j,'$.internshipGrade.company') AS REAL)*0.6, 1) ELSE NULL END`;
+const nullableTextOrder = (expr: string, d: 'ASC' | 'DESC') => `CASE WHEN trim(COALESCE(${expr},''))='' THEN 1 ELSE 0 END ASC, lower(COALESCE(${expr},'')) ${d}`;
+const nullableNumberOrder = (expr: string, d: 'ASC' | 'DESC') => `CASE WHEN (${expr}) IS NULL THEN 1 ELSE 0 END ASC, (${expr}) ${d}`;
+
+function orderBySql(query?: Record<string, any>): string {
+  const sort = String(query?.sort || '').trim();
+  if (!sort) return 'student_id ASC, classCode ASC';
+  const d: 'ASC' | 'DESC' = String(query?.dir || query?.direction || '').toLowerCase() === 'desc' ? 'DESC' : 'ASC';
+  const map: Record<string, string> = {
+    student: `${nullableTextOrder(`json_extract(j,'$.name')`, d)}, student_id ${d}`,
+    student_id: `student_id ${d}`,
+    class: `courseCode ${d}, classCode ${d}`,
+    topic: nullableTextOrder(`json_extract(j,'$.topic')`, d),
+    topicStatus: `CASE json_extract(j,'$.topicReview.status') WHEN 'approved' THEN 3 WHEN 'pending' THEN 2 ELSE 1 END ${d}`,
+    advisor: nullableTextOrder(advisorNameSql, d),
+    reviewer: nullableTextOrder(reviewerNameSql, d),
+    submission: `CASE WHEN requiresResubmission=1 OR COALESCE(json_extract(j,'$.needsRevision'),0)=1 THEN 1 WHEN json_extract(v,'$.state')='submitted' THEN 2 ELSE 0 END ${d}`,
+    submittedAt: nullableTextOrder(`json_extract(v,'$.submittedAt')`, d),
+    advisorScore: nullableNumberOrder(`CASE WHEN canSeeGrades=1 THEN CAST(json_extract(advisor,'$.score') AS REAL) ELSE NULL END`, d),
+    reviewerScore: nullableNumberOrder(`CASE WHEN canSeeGrades=1 THEN CAST(json_extract(reviewer,'$.score') AS REAL) ELSE NULL END`, d),
+    progressScore: nullableNumberOrder(`CASE WHEN canSeeGrades=1 THEN CAST(json_extract(j,'$.internshipGrade.progress') AS REAL) ELSE NULL END`, d),
+    reportScore: nullableNumberOrder(`CASE WHEN canSeeGrades=1 THEN CAST(json_extract(j,'$.internshipGrade.report') AS REAL) ELSE NULL END`, d),
+    companyScore: nullableNumberOrder(`CASE WHEN canSeeGrades=1 THEN CAST(json_extract(j,'$.internshipGrade.company') AS REAL) ELSE NULL END`, d),
+    finalScore: nullableNumberOrder(finalScoreSql, d),
+    gradeStatus: `CASE WHEN canSeeGrades!=1 THEN 9 WHEN gradeStatus='locked' THEN 4 WHEN gradeStatus='complete' THEN 3 WHEN gradeStatus='partial' THEN 2 ELSE 1 END ${d}`,
+    email: nullableTextOrder(`json_extract(j,'$.email')`, d),
+    status: `COALESCE(json_extract(j,'$.status'),'active') ${d}`,
+    finalInternship: nullableTextOrder(`json_extract(j,'$.finalInternship.companyName')`, d),
+    internshipType: nullableTextOrder(`json_extract(j,'$.finalInternship.type')`, d),
+  };
+  if (!map[sort]) fail(422, 'INVALID_SORT', 'Cột sắp xếp không hợp lệ.');
+  return `${map[sort]}, student_id ASC, classCode ASC`;
+}
 export async function readCampaignEnrollments(actor: AuthenticatedUser,id:string,query:Record<string,any>={},all=false,context?:Awaited<ReturnType<typeof readContext>>,useCached=true) {
   const cacheable=!all&&!context&&id.endsWith(':project');const now=Date.now();
   const keyFor=(revision:number,lecturerId:unknown)=>JSON.stringify([revision,actor.id,actor.role,actor.email.trim().toLowerCase(),!!actor.is_lecturer,lecturerId??null,id,Object.entries(query).sort(([a],[b])=>a.localeCompare(b))]);
@@ -232,9 +268,10 @@ export async function readCampaignEnrollments(actor: AuthenticatedUser,id:string
     const key=keyFor(Number(stamp.revision),stamp.lecturerId),cached=bucket.get(key);
     if(cached){bucket.delete(key);bucket.set(key,cached);return structuredClone(cached.data);}
   }
+  const orderSql = orderBySql(query);
   let ctx=context || await readContext(actor,id,'management','',{...query,__all:all});
   if(query.focusEnrollmentId&&!query.page&&!all&&!ctx.s.enrollments.some(e=>e.id===query.focusEnrollmentId)){
-    const f=listFilter(query);const rank=(await db.execute({sql:`${recordCte}, ranked AS (SELECT id,row_number() OVER(ORDER BY student_id,classCode) n FROM records WHERE ${f.sql}) SELECT n FROM ranked WHERE id=?`,args:[...argsFor(actor,id),...f.args,String(query.focusEnrollmentId)]})).rows[0];
+    const f=listFilter(query);const rank=(await db.execute({sql:`${recordCte}, ranked AS (SELECT id,row_number() OVER(ORDER BY ${orderSql}) n FROM records WHERE ${f.sql}) SELECT n FROM ranked WHERE id=?`,args:[...argsFor(actor,id),...f.args,String(query.focusEnrollmentId)]})).rows[0];
     if(rank){query={...query,page:Math.floor((Number(rank.n)-1)/Math.min(100,Math.max(1,Number(query.limit)||25)))+1};ctx=await readContext(actor,id,'management','',{...query,__all:all});}
   }
   if(query.classId&&!ctx.s.classes.some(c=>c.id===query.classId)||query.courseCode&&!ctx.s.classes.some(c=>c.courseCode===query.courseCode))fail(422,'INVALID_CAMPAIGN_FILTER','Lớp/học phần không thuộc nhóm môn.');
@@ -246,7 +283,7 @@ export async function readCampaignEnrollments(actor: AuthenticatedUser,id:string
   if(!count){
     const rows=(await db.execute({sql:`${recordCte},filtered AS (SELECT * FROM records WHERE ${filter.sql})
     SELECT 'count' kind,json_object('total',count(*),'studentCount',count(DISTINCT student_id)) data FROM filtered
-    UNION ALL SELECT 'item',j FROM (SELECT * FROM filtered ORDER BY student_id,classCode ${all?'':'LIMIT ? OFFSET ?'})`,args:[...argsFor(actor,id),...filter.args,...(all?[]:[limit,(page-1)*limit])]})).rows;
+    UNION ALL SELECT 'item',j FROM (SELECT * FROM filtered ORDER BY ${orderSql} ${all?'':'LIMIT ? OFFSET ?'})`,args:[...argsFor(actor,id),...filter.args,...(all?[]:[limit,(page-1)*limit])]})).rows;
     count=JSON.parse(String(rows.find(r=>r.kind==='count')!.data));
     ctx.s.enrollments=rows.filter(r=>r.kind==='item').map(r=>JSON.parse(String(r.data)));
   }

@@ -16,6 +16,7 @@ import {
   formatCourseCode,
   cleanStudentName,
 } from '../../../shared';
+import { SortableTh, cycleSort, compareSortValues, type SortDirection, type SortState } from '../../../shared/ui';
 
 export function GradeAdmin({ token, initialCourseCode = '' }: { token: string; initialCourseCode?: string }) {
   const navigate = useNavigate();
@@ -27,9 +28,14 @@ export function GradeAdmin({ token, initialCourseCode = '' }: { token: string; i
   const [courseCodeFilter, setCourseCodeFilter] = useLegacyFilter('courseCode');
   const [advisorFilter, setAdvisorFilter] = useLegacyFilter('advisor');
   const [currentPage, setCurrentPage] = useLegacyPage();
+  const [sortConfig, setSortConfig] = useState<SortState>(null);
   const [lockingBatch, setLockingBatch] = useState(false);
   const pageSize = 25;
-  const paging = useLegacyPager(token, '/api/admin/grades', { page: currentPage, q: searchTerm, status: statusFilter, courseCode: initialCourseCode || courseCodeFilter, advisor: advisorFilter });
+  const paging = useLegacyPager(token, '/api/admin/grades', { page: currentPage, q: searchTerm, status: statusFilter, courseCode: initialCourseCode || courseCodeFilter, advisor: advisorFilter, sort: sortConfig?.key, direction: sortConfig?.dir });
+  const handleSort = (key: string, defaultDir: SortDirection) => {
+    setSortConfig(prev => cycleSort(prev, key, defaultDir));
+    setCurrentPage(1);
+  };
 
   // Pending lecturers state for reminders and multi-sheet export
   const [pendingLecturers, setPendingLecturers] = useState<any[]>([]);
@@ -206,27 +212,38 @@ export function GradeAdmin({ token, initialCourseCode = '' }: { token: string; i
     return map;
   }, [rows]);
 
-  const filtered = rows.filter((row) => {
-    const term = searchTerm.trim().toLowerCase();
-    const status = row.grade_status || 'missing';
-    const matchStatus = statusFilter ? status === statusFilter : true;
-    const matchCourse = legacyStudentInScope(legacyMembership, row.student_id) && (!initialCourseCode || matchesCourseCode(row.course_code, initialCourseCode)) && (courseCodeFilter ? matchesCourseCode(row.course_code, courseCodeFilter) : true);
-    const matchAdvisor = advisorFilter ? (row.primary_advisors || '').includes(advisorFilter) : true;
-    const matchTerm =
-      !term ||
-      row.student_id?.toLowerCase().includes(term) ||
-      row.student_name?.toLowerCase().includes(term) ||
-      row.email?.toLowerCase().includes(term) ||
-      cleanStudentName(row.student_name, row.student_id, row.email).toLowerCase().includes(term) ||
-      row.internship_place?.toLowerCase().includes(term) ||
-      row.primary_advisors?.toLowerCase().includes(term) ||
-      row.co_advisors?.toLowerCase().includes(term);
-    return matchStatus && matchCourse && matchAdvisor && matchTerm;
-  });
+  const filtered = useMemo(() => {
+    const list = rows.filter((row) => {
+      const term = searchTerm.trim().toLowerCase();
+      const status = row.grade_status || 'missing';
+      const matchStatus = statusFilter ? status === statusFilter : true;
+      const matchCourse = legacyStudentInScope(legacyMembership, row.student_id) && (!initialCourseCode || matchesCourseCode(row.course_code, initialCourseCode)) && (courseCodeFilter ? matchesCourseCode(row.course_code, courseCodeFilter) : true);
+      const matchAdvisor = advisorFilter ? (row.primary_advisors || '').includes(advisorFilter) : true;
+      const matchTerm =
+        !term ||
+        row.student_id?.toLowerCase().includes(term) ||
+        row.student_name?.toLowerCase().includes(term) ||
+        row.email?.toLowerCase().includes(term) ||
+        cleanStudentName(row.student_name, row.student_id, row.email).toLowerCase().includes(term) ||
+        row.internship_place?.toLowerCase().includes(term) ||
+        row.primary_advisors?.toLowerCase().includes(term) ||
+        row.co_advisors?.toLowerCase().includes(term);
+      return matchStatus && matchCourse && matchAdvisor && matchTerm;
+    });
+    if (paging.page || !sortConfig) return list;
+    const rankGrade = (s?: string) => (s === 'submitted' ? 2 : s === 'draft' ? 1 : 0);
+    const val = (r: any) => {
+      if (sortConfig.key === 'student') return `${cleanStudentName(r.student_name, r.student_id, r.email)} ${r.student_id || ''}`;
+      if (sortConfig.key === 'final_score') return r.final_score !== null && r.final_score !== undefined && r.final_score !== '' ? Number(r.final_score) : null;
+      if (sortConfig.key === 'grade_status') return rankGrade(r.grade_status);
+      return r[sortConfig.key] || '';
+    };
+    return [...list].sort((a, b) => compareSortValues(val(a), val(b), sortConfig.dir));
+  }, [rows, searchTerm, statusFilter, courseCodeFilter, advisorFilter, initialCourseCode, legacyMembership, paging.page, sortConfig]);
 
   useEffect(() => {
     if (!paging.enabled) setCurrentPage(1);
-  }, [searchTerm, statusFilter, courseCodeFilter, advisorFilter]);
+  }, [searchTerm, statusFilter, courseCodeFilter, advisorFilter, sortConfig]);
 
   const pagination = paginationBounds(paging.page?.total ?? filtered.length, currentPage, pageSize);
   const paginatedRows = paging.page ? filtered : filtered.slice((pagination.safePage - 1) * pageSize, pagination.safePage * pageSize);
@@ -684,11 +701,11 @@ export function GradeAdmin({ token, initialCourseCode = '' }: { token: string; i
           <table className="w-full text-left text-xs text-[#334155]">
             <thead className="bg-[#f8fafc] text-[11px] uppercase font-bold text-[#64748b] tracking-wider border-b border-black/[0.05] select-none">
               <tr>
-                <th className="px-5 py-3.5">Sinh viên</th>
-                <th className="px-5 py-3.5">Nơi thực tập</th>
-                <th className="px-5 py-3.5">GVHD chính & Đồng HD</th>
-                <th className="px-5 py-3.5">Chi tiết Điểm</th>
-                <th className="px-5 py-3.5">Trạng thái</th>
+                <SortableTh label="Sinh viên" sortKey="student" sort={sortConfig} onSort={handleSort} className="px-5 py-3.5" />
+                <SortableTh label="Nơi thực tập" sortKey="internship_place" sort={sortConfig} onSort={handleSort} className="px-5 py-3.5" />
+                <SortableTh label="GVHD chính & Đồng HD" sortKey="primary_advisors" sort={sortConfig} onSort={handleSort} className="px-5 py-3.5" />
+                <SortableTh label="Chi tiết Điểm" sortKey="final_score" defaultDir="desc" sort={sortConfig} onSort={handleSort} className="px-5 py-3.5" />
+                <SortableTh label="Trạng thái" sortKey="grade_status" defaultDir="desc" sort={sortConfig} onSort={handleSort} className="px-5 py-3.5" />
                 <th className="px-5 py-3.5 text-right">Thao tác</th>
               </tr>
             </thead>
