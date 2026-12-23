@@ -520,7 +520,7 @@ export function ProjectStudentList({token,page,refresh,importAction}:{token:stri
                   </span>
                 )}
               </div>
-              <p className="italic text-slate-800 whitespace-pre-wrap">{req?.reason || '(Không có lý do)'}</p>
+              <p className="italic text-slate-800 whitespace-pre-wrap break-words leading-relaxed">{req?.reason || '(Không có lý do)'}</p>
             </div>
 
             <FormField
@@ -607,7 +607,7 @@ export function ProjectStudentList({token,page,refresh,importAction}:{token:stri
               <input
                 type="text"
                 placeholder="Tìm MSSV, tên SV, giảng viên..."
-                className="px-2.5 py-1 text-xs border border-slate-300 rounded-lg bg-white"
+                className="w-56 sm:w-64 px-2.5 py-1 text-xs border border-slate-300 rounded-lg bg-white"
                 value={queueSearch}
                 onChange={e => setQueueSearch(e.target.value)}
               />
@@ -626,7 +626,7 @@ export function ProjectStudentList({token,page,refresh,importAction}:{token:stri
                 : 'Không có yêu cầu nào khớp với tìm kiếm.'}
             </div>
           ) : (
-            <div className="max-h-80 overflow-y-auto border border-slate-200 rounded-xl">
+            <div className="max-h-[52vh] overflow-auto border border-slate-200 rounded-xl">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-600 sticky top-0 z-10 border-b border-slate-200">
                   <tr>
@@ -690,8 +690,8 @@ export function ProjectStudentList({token,page,refresh,importAction}:{token:stri
                             <div className="text-slate-400 text-[10px]">{tgtLecturer.work_unit}</div>
                           )}
                         </td>
-                        <td className="p-2.5 align-top max-w-xs">
-                          <div className="text-slate-800 italic line-clamp-3 bg-amber-50/60 p-1.5 rounded border border-amber-200/60 text-[11px]">
+                        <td className="p-2.5 align-top min-w-[280px] max-w-2xl">
+                          <div className="text-slate-800 italic whitespace-pre-wrap break-words leading-relaxed bg-amber-50/60 px-2.5 py-2 rounded-lg border border-amber-200/70 text-xs">
                             {req?.reason || '(Không có lý do)'}
                           </div>
                           {req?.createdAt && (
