@@ -287,7 +287,7 @@ Tài liệu này hướng dẫn Quý Thầy/Cô quy trình theo dõi sinh viên,
 
 - Tại mục **Danh sách sinh viên**, **Giảng viên hướng dẫn chính** có thể:
   - Bấm **Duyệt đề tài** để phê duyệt trực tiếp tên đề tài sinh viên đã gửi.
-  - Bấm **Sửa và duyệt** nếu cần điều chỉnh lại câu chữ tên đề tài cho chuẩn xác trước khi lưu phê duyệt.
+  - Bấm **Sửa đề tài** nếu cần điều chỉnh lại câu chữ tên đề tài cho chuẩn xác (khi bấm **Lưu**, hệ thống tự động phê duyệt luôn tên đề tài mới).
 - Giảng viên đồng hướng dẫn và Giảng viên nhận xét chỉ có quyền xem tên đề tài, không thực hiện thao tác phê duyệt.
 - Sinh viên chỉ được phép nộp bộ sản phẩm cuối kỳ sau khi tên đề tài đã được phê duyệt. Khi sinh viên hoàn tất nộp bài, cả GVHD, Đồng hướng dẫn và GVNX đều có thể xem trực tiếp báo cáo PDF, slide thuyết trình và video trình diễn trên hệ thống.
 

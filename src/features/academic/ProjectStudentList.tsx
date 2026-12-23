@@ -1,5 +1,5 @@
 import {lazy,Suspense,useEffect,useMemo,useRef,useState} from 'react';
-import {AlertCircle,CheckCircle2,ClipboardCheck,FileText,Lock} from 'lucide-react';
+import {AlertCircle,CheckCircle2,ClipboardCheck,FileText,Lock,Pencil} from 'lucide-react';
 import {Button,FormField,toast} from '../../shared/ui';
 import {TOPIC_STATUS_NAMES} from '../../shared/academic';
 import type {ProjectPatch} from '../../../server/academic/projectList';
@@ -279,16 +279,23 @@ export function ProjectStudentList({token,page,refresh,importAction}:{token:stri
         ):(
           <>
             {(e.topicPermissions?.canApprove||e.topicPermissions?.canEdit)&&(
-              <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
                 {e.topicPermissions?.canApprove&&(
-                  <Button size="sm" variant="primary" disabled={busy} onClick={()=>approveTopicNow(e)}>
+                  <Button size="sm" variant="primary" leadingIcon={<CheckCircle2 size={13}/>} disabled={busy} onClick={()=>approveTopicNow(e)}>
                     {approvingTopicId===e.id?'Đang duyệt…':'Duyệt đề tài'}
                   </Button>
                 )}
                 {e.topicPermissions?.canEdit&&(
-                  <button type="button" className="text-[#034ea1] hover:underline font-medium disabled:opacity-50 cursor-pointer" disabled={busy} onClick={()=>start(e,'topic')}>
-                    {e.myAssignment.includes('primary')?'Sửa và duyệt':'Sửa đề tài'}
-                  </button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    leadingIcon={<Pencil size={12}/>}
+                    disabled={busy}
+                    title={e.myAssignment.includes('primary')?'Chỉnh sửa tên đề tài (lưu xong sẽ tự động duyệt)':undefined}
+                    onClick={()=>start(e,'topic')}
+                  >
+                    Sửa đề tài
+                  </Button>
                 )}
               </div>
             )}
