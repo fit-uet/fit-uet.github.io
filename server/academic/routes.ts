@@ -9,7 +9,7 @@ import * as XLSX from 'xlsx';
 import { db } from '../db';
 import { requireAuth } from '../middlewares/auth';
 import { streamReportObject, streamChatAttachmentObject } from '../services/storage';
-import { AcademicError, commit, fail, readPreview, savePreview, snapshot } from './store';
+import { AcademicError, commit, fail, metadataSnapshot, readPreview, savePreview, snapshot } from './store';
 import { course, currentVersion, getClass, getEnrollment, requireAdmin, requireRead, totalScore } from './domain';
 import { planImport } from './imports';
 import * as service from './service';
@@ -129,7 +129,7 @@ academicRoute('get', '/api/me/classes', async req => {
 academicRoute('get', '/api/classes/:classId', async req => { if (req.query.section !== 'base') return service.classDetail(req.params.classId, req.user); const ctx = await readContext(req.user); const c = ctx.classes.find(c => c.id === req.params.classId); if (!c) fail(403,'CLASS_ACCESS_DENIED','Bạn không được truy cập lớp này.'); return { class: c }; });
 academicRoute('get', '/api/classes/:classId/enrollments', async req => (await service.classDetail(req.params.classId, req.user)).enrollments);
 academicRoute('get', '/api/classes/:classId/settings', async req => (await service.classDetail(req.params.classId, req.user)).class.settings);
-academicRoute('get', '/api/admin/semesters', async req => { requireAdmin(req.user); const s = await snapshot(); return { semesters: s.semesters, classes: s.classes, lecturers: s.lecturers, quotas: s.quotas, courses: COURSE_CATALOG }; });
+academicRoute('get', '/api/admin/semesters', async req => { requireAdmin(req.user); const s = await metadataSnapshot(); return { semesters: s.semesters, classes: s.classes, lecturers: s.lecturers, quotas: s.quotas, courses: COURSE_CATALOG }; });
 academicRoute('post', '/api/admin/semesters', req => service.createSemester(req.user, Number(req.body.year), req.body.term));
 academicRoute('get', '/api/admin/classes', async req => { requireAdmin(req.user); return service.classSummaries(await snapshot(), req.user); });
 academicRoute('post', '/api/admin/classes', req => service.createClass(req.user, req.body));
@@ -189,20 +189,20 @@ academicRoute('post', '/api/admin/semesters/:semesterId/enrollments/import/previ
   requireAdmin(req.user); const f = await form(req); const file = f.get('file');
   if (!file || typeof file === 'string' || !file.name.toLowerCase().endsWith('.xlsx')) return fail(422, 'WORKBOOK_REQUIRED', 'Cần file .xlsx.');
   let resolutions = {}; try { resolutions = JSON.parse(String(f.get('resolutions') || '{}')); } catch { fail(422, 'INVALID_RESOLUTIONS', 'Ánh xạ dòng không hợp lệ.'); }
-  const s = await snapshot(); const plan = planImport(s, req.params.semesterId, Buffer.from(await file.arrayBuffer()), resolutions);
+  const s = await snapshot({ includeLegacy: false }); const plan = planImport(s, req.params.semesterId, Buffer.from(await file.arrayBuffer()), resolutions);
   const p = await savePreview(req.user.id, 'import', s, plan);
   return { ...p, rows: plan.rows, summary: plan.summary, lecturers: s.lecturers };
 }, [upload]);
 academicRoute('post', '/api/admin/enrollment-imports/:previewId/commit', async req => {
   requireAdmin(req.user); const p = await readPreview(req.user.id, req.params.previewId, 'import'); if (p.result) return p.result;
   if (p.payload.summary.errors) fail(422, 'IMPORT_HAS_ERRORS', 'Cần giải quyết hoặc loại các dòng lỗi trước khi nhập.');
-  const s = await snapshot(); if (s.revision !== p.revision) fail(409, 'STALE_PREVIEW', 'Dữ liệu đã thay đổi, cần xem trước lại.');
+  const s = await snapshot({ includeLegacy: false }); if (s.revision !== p.revision) fail(409, 'STALE_PREVIEW', 'Dữ liệu đã thay đổi, cần xem trước lại.');
   const result = p.payload.summary;
   await commit(s, req.user.id, 'admin.enrollments.import', { ...p.payload.changes, previewId: req.params.previewId, previewResult: result }); return result;
 });
 academicRoute('post', '/api/admin/semesters/:semesterId/reviewers/preview', req => service.reviewerPreview(req.user, req.params.semesterId, req.body));
 academicRoute('post', '/api/admin/reviewer-previews/:previewId/apply', req => service.applyReviewers(req.user, req.params.previewId));
-academicRoute('get', '/api/admin/semesters/:semesterId/reviewer-quotas', async req => { requireAdmin(req.user); return (await snapshot()).quotas.filter(q => q.semesterId === req.params.semesterId); });
+academicRoute('get', '/api/admin/semesters/:semesterId/reviewer-quotas', async req => { requireAdmin(req.user); return (await metadataSnapshot()).quotas.filter(q => q.semesterId === req.params.semesterId); });
 academicRoute('put', '/api/admin/semesters/:semesterId/reviewer-quotas', req => service.updateQuotas(req.user, req.params.semesterId, req.body.quotas));
 
 async function gradeRows(req: any, semester = false, scoped = false) {
@@ -233,6 +233,6 @@ for (const [base, semester, scoped] of [['/api/admin/classes/:classId/grades', f
   });
 }
 academicRoute('get', '/api/admin/classes/:classId/audit', async req => {
-  requireAdmin(req.user); const s = await snapshot(); getClass(s, req.params.classId);
+  requireAdmin(req.user); const s = await metadataSnapshot(); getClass(s, req.params.classId);
   return (await db.execute({ sql: `SELECT id,actor_id,action,reason,created_at,payload FROM academic_commands WHERE EXISTS(SELECT 1 FROM json_each(payload,'$.enrollments') e WHERE json_extract(e.value,'$.classId')=?) OR EXISTS(SELECT 1 FROM json_each(payload,'$.classes') c WHERE json_extract(c.value,'$.id')=?) OR EXISTS(SELECT 1 FROM json_each(payload,'$.events') ev WHERE json_extract(ev.value,'$.classId')=?) ORDER BY created_at DESC LIMIT 100`, args: [req.params.classId, req.params.classId, req.params.classId] })).rows;
 });

@@ -78,6 +78,77 @@ export function getNotificationTarget(row: any, user?: any): string {
   }
 }
 
+type CachedNotifications = {
+  rows: any[];
+  unread: number;
+  total: number;
+  fetchedAt: number;
+};
+
+const NOTIFICATIONS_CACHE_TTL_MS = 25_000;
+const notificationsCache = new Map<string, CachedNotifications>();
+const inflightFetches = new Map<string, Promise<CachedNotifications | null>>();
+
+function notificationCacheKey(userId: unknown, compact: boolean) {
+  return `${userId ?? 'anon'}:${compact ? 'compact' : 'full'}`;
+}
+
+async function loadMyNotifications(
+  token: string,
+  userId: unknown,
+  compact: boolean,
+  force = false,
+): Promise<CachedNotifications | null> {
+  const key = notificationCacheKey(userId, compact);
+  const cached = notificationsCache.get(key);
+  if (!force && cached && Date.now() - cached.fetchedAt < NOTIFICATIONS_CACHE_TTL_MS) {
+    return cached;
+  }
+  const existing = inflightFetches.get(key);
+  if (existing) return existing;
+
+  const limit = compact ? 15 : 100;
+  const work = (async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/notifications/my?limit=${limit}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) return null;
+      const entry: CachedNotifications = {
+        rows: Array.isArray(data.rows) ? data.rows : [],
+        unread: Number(data.unread || 0),
+        total: Number(data.total ?? (Array.isArray(data.rows) ? data.rows.length : 0)),
+        fetchedAt: Date.now(),
+      };
+      notificationsCache.set(key, entry);
+      return entry;
+    } catch {
+      return null;
+    } finally {
+      inflightFetches.delete(key);
+    }
+  })();
+
+  inflightFetches.set(key, work);
+  return work;
+}
+
+export function prefetchMyNotifications(token: string, userId?: unknown) {
+  if (!token) return;
+  void loadMyNotifications(token, userId, true, false);
+}
+
+export function clearMyNotificationsCache(userId?: unknown) {
+  if (userId == null) {
+    notificationsCache.clear();
+    return;
+  }
+  for (const key of notificationsCache.keys()) {
+    if (key.startsWith(`${userId}:`)) notificationsCache.delete(key);
+  }
+}
+
 export function MyNotifications({
   token,
   user,
@@ -92,58 +163,91 @@ export function MyNotifications({
   onClose?: () => void;
 }) {
   const navigate = useNavigate();
-  const [rows, setRows] = useState<any[]>([]);
-  const [unread, setUnread] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = notificationCacheKey(user?.id, compact);
+  const initialCached = notificationsCache.get(cacheKey);
+  const [rows, setRows] = useState<any[]>(() => initialCached?.rows ?? []);
+  const [unread, setUnread] = useState(() => initialCached?.unread ?? 0);
+  const [total, setTotal] = useState(() => initialCached?.total ?? 0);
+  const [loading, setLoading] = useState(() => !initialCached);
 
-  const fetchRows = async () => {
-    try {
-      const res = await fetch(`${API_BASE}/api/notifications/my`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (!res.ok) return;
-      const nextRows = Array.isArray(data.rows) ? data.rows : [];
-      const nextUnread = Number(data.unread || 0);
-      setRows(nextRows);
-      setUnread(nextUnread);
-      onChanged?.(nextUnread);
-    } finally {
-      setLoading(false);
+  const syncCache = (updater: (prev: CachedNotifications) => CachedNotifications) => {
+    for (const key of [notificationCacheKey(user?.id, true), notificationCacheKey(user?.id, false)]) {
+      const prev = notificationsCache.get(key);
+      if (prev) notificationsCache.set(key, updater(prev));
     }
   };
 
   useEffect(() => {
-    fetchRows();
-  }, [token]);
+    let active = true;
+    const cached = notificationsCache.get(cacheKey);
+    const isFresh = Boolean(cached && Date.now() - cached.fetchedAt < 5_000);
+    if (cached) {
+      setRows(cached.rows);
+      setUnread(cached.unread);
+      setTotal(cached.total);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+    if (!isFresh) {
+      loadMyNotifications(token, user?.id, compact, true).then(next => {
+        if (!active) return;
+        if (next) {
+          setRows(next.rows);
+          setUnread(next.unread);
+          setTotal(next.total);
+          onChanged?.(next.unread);
+        }
+        setLoading(false);
+      });
+    }
+    return () => { active = false; };
+  }, [token, user?.id, compact, cacheKey]);
 
   const markRead = async (row: any) => {
+    const readAt = new Date().toISOString();
+    const wasUnread = !row.read_at;
+    if (wasUnread) {
+      const nextUnread = Math.max(0, unread - 1);
+      setRows(prev =>
+        prev.map(r => (r.id === row.id && r.source === row.source ? { ...r, read_at: readAt } : r))
+      );
+      setUnread(nextUnread);
+      onChanged?.(nextUnread);
+      syncCache(prev => ({
+        ...prev,
+        rows: prev.rows.map(r => (r.id === row.id && r.source === row.source ? { ...r, read_at: readAt } : r)),
+        unread: Math.max(0, prev.unread - 1),
+      }));
+    }
     const path = row.source === 'system'
       ? `/api/notifications/my/system/${row.id}/read`
       : `/api/notifications/my/${row.id}/read`;
     await fetch(`${API_BASE}${path}`, {
       method: 'PUT',
       headers: { Authorization: `Bearer ${token}` },
-    });
-    fetchRows();
+    }).catch(() => undefined);
   };
 
   const markAllRead = async () => {
+    const readAt = new Date().toISOString();
+    setRows(prev => prev.map(r => (r.read_at ? r : { ...r, read_at: readAt })));
+    setUnread(0);
+    onChanged?.(0);
+    syncCache(prev => ({
+      ...prev,
+      rows: prev.rows.map(r => (r.read_at ? r : { ...r, read_at: readAt })),
+      unread: 0,
+    }));
     await fetch(`${API_BASE}/api/notifications/my/read-all`, {
       method: 'PUT',
       headers: { Authorization: `Bearer ${token}` },
-    });
-    fetchRows();
+    }).catch(() => undefined);
   };
 
   const handleRowClick = async (row: any) => {
     if (!row.read_at) {
-      setRows(prev =>
-        prev.map(r => (r.id === row.id && r.source === row.source ? { ...r, read_at: new Date().toISOString() } : r))
-      );
-      setUnread(prev => Math.max(0, prev - 1));
-      onChanged?.(Math.max(0, unread - 1));
-      markRead(row);
+      void markRead(row);
     }
     onClose?.();
     const target = getNotificationTarget(row, user);
@@ -155,6 +259,7 @@ export function MyNotifications({
   };
 
   const visibleRows = compact ? rows.slice(0, 5) : rows;
+  const totalCount = Math.max(total, rows.length);
   const typeLabel = (type: string) => {
     if (type === 'registration_status_changed') return 'Đăng ký';
     if (type === 'registration_review_comment') return 'Nhận xét';
@@ -272,13 +377,13 @@ export function MyNotifications({
           })
         )}
       </div>
-      {compact && rows.length > visibleRows.length && (
+      {compact && totalCount > visibleRows.length && (
         <Link
           to="/notifications"
           onClick={onClose}
           className="block px-4 py-3 text-xs sm:text-sm text-center font-semibold text-[#034ea1] hover:bg-blue-50 transition-colors"
         >
-          Xem tất cả ({rows.length}) thông báo &rarr;
+          Xem tất cả ({totalCount}) thông báo &rarr;
         </Link>
       )}
     </div>

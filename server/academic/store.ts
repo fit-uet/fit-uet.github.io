@@ -16,7 +16,24 @@ export interface Snapshot {
   enrollments: CourseEnrollment[]; lecturers: LecturerInfo[]; quotas: Quota[];
   campaigns?: CourseCampaign[]; storedClasses?: AcademicClass[];
 }
-export async function snapshot(): Promise<Snapshot> {
+function assembleSnapshot(rows: Record<string, unknown>[]): Snapshot {
+  const result: Snapshot = { revision: 0, campaigns: [], semesters: [], classes: [], enrollments: [], quotas: [], lecturers: [] };
+  for (const row of rows) {
+    if (row.kind === 'revision') result.revision = Number(row.data);
+    else result[String(row.kind)].push(JSON.parse(String(row.data)));
+  }
+  for (const p of result.campaigns!) p.settings = { ...EMPTY_CLASS_SETTINGS, ...p.settings };
+  result.storedClasses = structuredClone(result.classes);
+  for (const c of result.classes) {
+    const group = COURSE_CATALOG.find(x => x.code === c.courseCode)!.group;
+    c.campaignId ||= campaignKey(c.semesterId, group);
+    let parent = result.campaigns!.find(x => x.id === c.campaignId);
+    if (!parent) { parent = { id: c.campaignId, semesterId: c.semesterId, group, status: 'draft', settings: { ...EMPTY_CLASS_SETTINGS, ...c.settings }, revision: 0, legacy: c.legacy, pendingMigration: true }; result.campaigns!.push(parent); }
+    c.status = parent.status; c.settings = { ...parent.settings };
+  }
+  return result;
+}
+export async function snapshot(options: { includeLegacy?: boolean } = {}): Promise<Snapshot> {
   // One SELECT observes a consistent snapshot. Keep individual records in separate
   // rows instead of aggregating years of submissions into one oversized D1 cell.
   const rows = (await db.execute(compoundSelect(`SELECT 'revision' kind,CAST(revision AS TEXT) data FROM academic_meta WHERE id=1
@@ -26,21 +43,34 @@ export async function snapshot(): Promise<Snapshot> {
     UNION ALL SELECT 'enrollments',data FROM academic_enrollments
     UNION ALL SELECT 'quotas',data FROM academic_quotas
     UNION ALL SELECT 'lecturers',json_object('id',id,'name',name,'email',COALESCE(email,''),'work_unit',COALESCE(work_unit,'')) FROM lecturers`.split(/\n\s*UNION ALL /)))).rows;
-  const result: Snapshot = { revision: 0, campaigns: [], semesters: [], classes: [], enrollments: [], quotas: [], lecturers: [] };
-  for (const row of rows) {
-    if (row.kind === 'revision') result.revision = Number(row.data);
-    else result[String(row.kind)].push(JSON.parse(String(row.data)));
-  }
-  for (const p of result.campaigns) p.settings = { ...EMPTY_CLASS_SETTINGS, ...p.settings };
-  result.storedClasses = structuredClone(result.classes);
-  for (const c of result.classes) {
-    const group = COURSE_CATALOG.find(x => x.code === c.courseCode)!.group;
-    c.campaignId ||= campaignKey(c.semesterId, group);
-    let parent = result.campaigns.find(x => x.id === c.campaignId);
-    if (!parent) { parent = { id: c.campaignId, semesterId: c.semesterId, group, status: 'draft', settings: { ...EMPTY_CLASS_SETTINGS, ...c.settings }, revision: 0, legacy: c.legacy, pendingMigration: true }; result.campaigns.push(parent); }
-    c.status = parent.status; c.settings = { ...parent.settings };
-  }
-  await hydrateLegacy(result);
+  const result = assembleSnapshot(rows as Record<string, unknown>[]);
+  if (options.includeLegacy !== false) await hydrateLegacy(result);
+  return result;
+}
+export async function metadataSnapshot(options: { includeLegacySettings?: boolean } = {}): Promise<Snapshot> {
+  const rows = (await db.execute(compoundSelect(`SELECT 'revision' kind,CAST(revision AS TEXT) data FROM academic_meta WHERE id=1
+    UNION ALL SELECT 'semesters',data FROM academic_semesters
+    UNION ALL SELECT 'campaigns',data FROM academic_campaigns
+    UNION ALL SELECT 'classes',data FROM academic_classes
+    UNION ALL SELECT 'quotas',data FROM academic_quotas
+    UNION ALL SELECT 'lecturers',json_object('id',id,'name',name,'email',COALESCE(email,''),'work_unit',COALESCE(work_unit,'')) FROM lecturers`.split(/\n\s*UNION ALL /)))).rows;
+  const result = assembleSnapshot(rows as Record<string, unknown>[]);
+  if (options.includeLegacySettings && result.campaigns?.some(p => p.legacy)) await hydrateLegacy(result);
+  return result;
+}
+export async function enrollmentSnapshot(enrollmentId: string): Promise<Snapshot> {
+  const rows = (await db.execute({
+    sql: compoundSelect(`SELECT 'revision' kind,CAST(revision AS TEXT) data FROM academic_meta WHERE id=1
+      UNION ALL SELECT 'semesters',data FROM academic_semesters
+      UNION ALL SELECT 'campaigns',data FROM academic_campaigns
+      UNION ALL SELECT 'classes',data FROM academic_classes
+      UNION ALL SELECT 'enrollments',data FROM academic_enrollments WHERE id=?
+      UNION ALL SELECT 'quotas',data FROM academic_quotas
+      UNION ALL SELECT 'lecturers',json_object('id',id,'name',name,'email',COALESCE(email,''),'work_unit',COALESCE(work_unit,'')) FROM lecturers`.split(/\n\s*UNION ALL /)),
+    args: [enrollmentId],
+  })).rows;
+  const result = assembleSnapshot(rows as Record<string, unknown>[]);
+  if (result.enrollments.some(e => e.legacy)) await hydrateLegacy(result);
   return result;
 }
 export interface ChangeSet {

@@ -21,6 +21,19 @@ export async function planLegacyMapping(s: Snapshot) {
   const admitted = columns.some(c => c.name === 'legacy_internship_access') ? ' AND COALESCE(legacy_internship_access,1)=1' : '';
   const users = (await db.execute(`SELECT id,email,name,student_id,dob,class_name,course_code FROM users WHERE role='student'${admitted}`)).rows as any[];
   const assignments = (await db.execute('SELECT * FROM advisor_assignments')).rows as any[];
+  const assignmentsByUserId = new Map<number, any[]>();
+  for (const a of assignments) {
+    const uid = Number(a.user_id);
+    const list = assignmentsByUserId.get(uid);
+    if (list) list.push(a); else assignmentsByUserId.set(uid, [a]);
+  }
+  const legacyByStudentId = new Map<string, CourseEnrollment>();
+  const existingKeys = new Set<string>();
+  for (const e of s.enrollments) {
+    if (e.legacy && !legacyByStudentId.has(e.studentId)) legacyByStudentId.set(e.studentId, e);
+    existingKeys.add(`${e.classId}:${e.studentId}`);
+  }
+  const classByCode = new Map(classes.map(c => [c.courseCode, c]));
   const blocked: { userId: number; studentId: string; reason: string }[] = [];
   const enrollments: CourseEnrollment[] = [];
   for (const u of users) {
@@ -28,15 +41,15 @@ export async function planLegacyMapping(s: Snapshot) {
     if (!/^\d{8}$/.test(u.student_id || '') || codes.length !== 1 || String(u.email).toLowerCase() !== `${u.student_id}@vnu.edu.vn`) {
       blocked.push({ userId: Number(u.id), studentId: u.student_id || '', reason: codes.length !== 1 ? 'Mã học phần trống hoặc mơ hồ.' : 'Cần đối soát MSSV/email.' }); continue;
     }
-    const c = classes.find(c => c.courseCode === codes[0])!;
-    const mapped = s.enrollments.find(e => e.legacy && e.studentId === u.student_id);
+    const c = classByCode.get(codes[0])!;
+    const mapped = legacyByStudentId.get(u.student_id);
     if (mapped && mapped.classId !== c.id) {
       blocked.push({ userId: Number(u.id), studentId: u.student_id, reason: 'Hồ sơ đã ánh xạ sang học phần khác. Cần đối soát trước khi thay đổi ánh xạ; không tạo thêm lần học từ cùng hồ sơ cũ.' }); continue;
     }
-    if (s.enrollments.some(e => e.classId === c.id && e.studentId === u.student_id)) continue;
+    if (existingKeys.has(`${c.id}:${u.student_id}`)) continue;
     const e = newEnrollment(c, { studentId: u.student_id, name: u.name, dob: u.dob, className: u.class_name });
     e.legacy = true;
-    e.assignments = assignments.filter(a => Number(a.user_id) === Number(u.id)).map(a => ({ id: `legacy-${a.id}`, lecturerId: Number(a.lecturer_id), role: a.role, assignedAt: a.assigned_at || now() }));
+    e.assignments = (assignmentsByUserId.get(Number(u.id)) || []).map(a => ({ id: `legacy-${a.id}`, lecturerId: Number(a.lecturer_id), role: a.role, assignedAt: a.assigned_at || now() }));
     enrollments.push(e);
   }
   const campaignId = campaignKey(semester.id, 'internship');
@@ -92,13 +105,36 @@ export async function hydrateLegacy(s: Snapshot) {
     sourceTables.has('final_internships') ? db.execute({sql:`SELECT f.*,c.name company_name FROM final_internships f LEFT JOIN companies c ON c.id=f.company_id WHERE f.user_id IN (${ids})`,args:[studentIds]}) : Promise.resolve({rows:[]}),
   ]);
   const preferences = preferencesResult.rows as any[], finals = finalsResult.rows as any[];
-  for (const e of s.enrollments.filter(e => e.legacy)) {
-    const row = rows.find(r => r.student_id === e.studentId); if (!row) continue;
+  const rowsByStudentId = new Map<string, any>();
+  for (const r of rows) rowsByStudentId.set(String(r.student_id), r);
+  const assignmentsByUserId = new Map<number, any[]>();
+  for (const a of assignments) {
+    const uid = Number(a.user_id);
+    const list = assignmentsByUserId.get(uid);
+    if (list) list.push(a); else assignmentsByUserId.set(uid, [a]);
+  }
+  const preferencesByUserId = new Map<number, any[]>();
+  const preferencesById = new Map<any, any>();
+  for (const p of preferences) {
+    preferencesById.set(p.id, p);
+    const uid = Number(p.user_id);
+    const list = preferencesByUserId.get(uid);
+    if (list) list.push(p); else preferencesByUserId.set(uid, [p]);
+  }
+  const finalsByUserId = new Map<number, any>();
+  for (const f of finals) {
+    const uid = Number(f.user_id);
+    if (!finalsByUserId.has(uid)) finalsByUserId.set(uid, f);
+  }
+  for (const e of s.enrollments) {
+    if (!e.legacy) continue;
+    const row = rowsByStudentId.get(e.studentId); if (!row) continue;
+    const uid = Number(row.id);
     e.name = row.name; e.dob = row.dob || ''; e.className = row.class_name || '';
-    e.assignments = assignments.filter(a => Number(a.user_id) === Number(row.id)).map(a => ({ id: `legacy-${a.id}`, lecturerId: Number(a.lecturer_id), role: a.role, assignedAt: a.assigned_at || now() }));
-    e.preferences = preferences.filter(p => Number(p.user_id) === Number(row.id)).map(p => ({ id: `legacy-${p.id}`, companyId: Number(p.company_id), companyName: p.company_name === 'Công ty khác' ? p.other_company_name || p.company_name : p.company_name || 'Trường Đại học Công nghệ', note: p.note || '', status: p.status, reviewComment: p.review_comment || '' }));
-    const final = finals.find(f => Number(f.user_id) === Number(row.id));
-    if (final) e.finalInternship = { preferenceId: `legacy-${final.registration_id}`, companyName: final.company_name === 'Công ty khác' ? preferences.find(p => p.id === final.registration_id)?.other_company_name || final.company_name : final.company_name || 'Trường Đại học Công nghệ', type: final.internship_type === 'school' ? 'school' : 'company', confirmedAt: final.confirmed_at || '', locked: !!final.locked_at };
+    e.assignments = (assignmentsByUserId.get(uid) || []).map(a => ({ id: `legacy-${a.id}`, lecturerId: Number(a.lecturer_id), role: a.role, assignedAt: a.assigned_at || now() }));
+    e.preferences = (preferencesByUserId.get(uid) || []).map(p => ({ id: `legacy-${p.id}`, companyId: Number(p.company_id), companyName: p.company_name === 'Công ty khác' ? p.other_company_name || p.company_name : p.company_name || 'Trường Đại học Công nghệ', note: p.note || '', status: p.status, reviewComment: p.review_comment || '' }));
+    const final = finalsByUserId.get(uid);
+    if (final) e.finalInternship = { preferenceId: `legacy-${final.registration_id}`, companyName: final.company_name === 'Công ty khác' ? preferencesById.get(final.registration_id)?.other_company_name || final.company_name : final.company_name || 'Trường Đại học Công nghệ', type: final.internship_type === 'school' ? 'school' : 'company', confirmedAt: final.confirmed_at || '', locked: !!final.locked_at };
     const v = currentVersion(e);
     if (row.object_key) Object.assign(v, { id: `legacy-report-${row.report_id}`, objectKey: row.object_key, filename: row.original_filename, size: Number(row.file_size), state: 'submitted', submittedAt: row.submitted_at });
     e.reviewComment = text(row.lecturer_comment); e.lockedAt = row.locked_at || null;

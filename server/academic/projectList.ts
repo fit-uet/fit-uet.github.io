@@ -36,7 +36,7 @@ export async function saveProjectRows(actor:AuthenticatedUser,campaignId:string,
   if(!Array.isArray(rows)||!rows.length||rows.length>25||new Set(rows.map(r=>r?.enrollmentId)).size!==rows.length)fail(422,'INVALID_ROWS','Mỗi lần lưu từ 1 đến 25 hồ sơ khác nhau.');
   for(const row of rows)if(!row||Object.keys(row).some(k=>!['enrollmentId','expectedRevision','assignments','topic','grades','review','gradeLock','reopen'].includes(k)))fail(422,'INVALID_PATCH','Trường cập nhật không hợp lệ.');
   for(let attempt=0;attempt<3;attempt++){
-    const original=await snapshot(),p=requireCampaign(original,campaignId,actor,true);
+    const original=await snapshot({ includeLegacy: false }),p=requireCampaign(original,campaignId,actor,true);
     if(p.group!=='project')fail(422,'PROJECT_REQUIRED','Chức năng thuộc nhóm Thực hành nghiên cứu.');
     const errors=new Map<string,{code:string;message:string;field?:string}>();
     for(const row of rows){try{

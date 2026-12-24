@@ -3,6 +3,8 @@ import { commit, snapshot, type AcademicEvent } from './store';
 import { course, currentVersion, now, totalScore } from './domain';
 import { event } from './service';
 import { sendQueuedNotificationBatch } from '../services/email';
+import { invalidateUnreadCountsCache } from '../services/unread';
+import { invalidateMyNotificationsCache } from '../services/myNotifications';
 
 export async function deliverAcademicOutbox() {
   // The unique event id makes retries safe if the process stops between these statements.
@@ -14,13 +16,15 @@ export async function deliverAcademicOutbox() {
   await db.execute(`UPDATE academic_outbox SET delivered_at=datetime('now'),notification_id=(SELECT id FROM notifications WHERE academic_event_id=academic_outbox.id)
     WHERE delivered_at IS NULL AND EXISTS(SELECT 1 FROM notifications WHERE academic_event_id=academic_outbox.id)`);
   if (inserted.rows.length) {
+    invalidateUnreadCountsCache();
+    invalidateMyNotificationsCache();
     const forced = new Set((await db.execute("SELECT id FROM academic_outbox WHERE json_extract(data,'$.forceImmediate')=1")).rows.map(r => String(r.id)));
     const ids = inserted.rows.filter(r => r.status === 'queued' && (process.env.EMAIL_SEND_IMMEDIATE === 'true' || forced.has(String(r.academic_event_id)))).map(r => Number(r.id));
     if (ids.length) await sendQueuedNotificationBatch({ notificationIds: ids, requestedLimit: ids.length, ignoreBatchSize: true });
   }
 }
 export async function queueAcademicReminders() {
-  const s = await snapshot(); const events: AcademicEvent[] = [];
+  const s = await snapshot({ includeLegacy: false }); const events: AcademicEvent[] = [];
   const today = now().slice(0, 10);
   const near = (at: string) => at && Date.parse(at) > Date.now() && Date.parse(at) - Date.now() <= 72 * 60 * 60_000;
   for (const c of s.classes.filter(c => c.status === 'active' && !c.legacy)) {

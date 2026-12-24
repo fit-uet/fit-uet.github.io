@@ -1,6 +1,7 @@
+import { db } from '../db';
 import { COURSE_CATALOG, EMPTY_CLASS_SETTINGS, GROUP_NAMES, campaignKey, type CourseCampaign, type CourseGroup, type CampaignSummary } from '../../src/shared/academic';
 import type { AuthenticatedUser } from '../types';
-import { commit, fail, readPreview, savePreview, snapshot, type Snapshot } from './store';
+import { commit, fail, metadataSnapshot, readPreview, savePreview, snapshot, type Snapshot } from './store';
 import { canJoin, classSummaries, enrollmentView } from './service';
 import { course, currentVersion, mayRead, requireAdmin, requireRevision, text, validateSettings } from './domain';
 
@@ -52,13 +53,19 @@ export function legacySettingRows(settings: CourseCampaign['settings']) {
   rows.push({ key: 'publish_grades_to_students', value: settings.publishGradesToStudents ? '1' : '0' }); return rows;
 }
 export async function updateCampaign(actor: AuthenticatedUser, id: string, input: any) {
-  requireAdmin(actor); const s = await snapshot(); const old = getCampaign(s, id); const p = structuredClone(old);
+  requireAdmin(actor); const s = await metadataSnapshot({ includeLegacySettings: true }); const old = getCampaign(s, id); const p = structuredClone(old);
   if (p.pendingMigration) fail(409, 'CAMPAIGN_MIGRATION_REQUIRED', 'Cần xem trước và áp dụng chuyển đổi nhóm môn.');
   requireRevision(p.revision, input.expectedRevision);
   if (input.status && !['draft', 'active', 'archived'].includes(input.status)) fail(422, 'INVALID_STATUS', 'Trạng thái nhóm môn không hợp lệ.');
   if (p.status === 'archived' && input.status !== 'active') fail(409, 'CAMPAIGN_READ_ONLY', 'Cần mở lại nhóm môn trước khi thay đổi.');
   if ((p.status === 'archived' || input.status === 'archived') && !text(input.reason)) fail(422, 'REASON_REQUIRED', 'Cần lý do lưu trữ/mở lại nhóm môn.');
-  if (input.status === 'draft' && p.status !== 'draft' && s.enrollments.some(e => campaignClasses(s, id).some(c => c.id === e.classId))) fail(409, 'CAMPAIGN_HAS_DATA', 'Nhóm đã có dữ liệu; dùng lưu trữ thay cho chuyển về nháp.');
+  if (input.status === 'draft' && p.status !== 'draft') {
+    const classIds = campaignClasses(s, id).map(c => c.id);
+    if (classIds.length) {
+      const hasData = (await db.execute({ sql: 'SELECT 1 FROM academic_enrollments WHERE class_id IN (SELECT value FROM json_each(?)) LIMIT 1', args: [JSON.stringify(classIds)] })).rows.length > 0;
+      if (hasData) fail(409, 'CAMPAIGN_HAS_DATA', 'Nhóm đã có dữ liệu; dùng lưu trữ thay cho chuyển về nháp.');
+    }
+  }
   if (input.settings) p.settings = validateSettings(input.settings, p.settings);
   if (input.status) p.status = input.status;
   const classes = campaignClasses(s, id).map(c => ({ ...structuredClone(c), settings: { ...p.settings }, status: p.status }));

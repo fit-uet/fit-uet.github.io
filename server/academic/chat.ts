@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { AuthenticatedUser } from '../types';
 import { db } from '../db';
-import { fail, snapshot } from './store';
+import { fail, type Snapshot } from './store';
 import { getClass, getEnrollment, lecturerFor, now, requireRead, requireWritable, text } from './domain';
 import { CHAT_DAILY_UPLOAD_LIMIT_BYTES, CHAT_THREAD_STORAGE_LIMIT_BYTES, MAX_CHAT_ATTACHMENT_BYTES } from '../config';
 import { campaignClasses, requireCampaign } from './campaigns';
@@ -9,11 +9,8 @@ import { readCommunicationContext } from './reads';
 import { legacyChatRows, findChatRow, authorizeLegacyChatRow } from './legacyChat';
 import { deleteChatAttachmentObject, isAllowedChatAttachment, normalizeChatAttachmentMime, safeFilename, saveChatAttachmentObject } from '../services/storage';
 
-export async function chatThread(actor: AuthenticatedUser, classId: string, lecturerId: number, enrollmentId?: string, readOnly = false) {
-  const s = readOnly ? await readCommunicationContext(actor,classId).then(ctx=>ctx.s).catch(error=>{
-    if (enrollmentId && error.code === 'CAMPAIGN_ACCESS_DENIED') fail(403,'CLASS_ACCESS_DENIED','Bạn không có quyền truy cập dữ liệu lớp này.');
-    throw error;
-  }) : await snapshot(); const c = getClass(s, classId);
+function validateChatThread(s: Snapshot, actor: AuthenticatedUser, classId: string, lecturerId: number, enrollmentId?: string) {
+  const c = getClass(s, classId);
   if (enrollmentId) requireRead(s, c, actor); else requireCampaign(s, c.campaignId, actor);
   const classIds = enrollmentId ? [c.id] : campaignClasses(s, c.campaignId).map(c => c.id);
   const l = lecturerFor(s, actor);
@@ -25,6 +22,14 @@ export async function chatThread(actor: AuthenticatedUser, classId: string, lect
     if (!(l?.id === lecturerId || actor.role === 'student' && e.email === actor.email)) fail(403, 'CHAT_ACCESS_DENIED', 'Bạn không là thành viên cuộc trò chuyện.');
   } else if (!(l?.id === lecturerId || actor.role === 'student' && participants.some(e => e.email === actor.email))) fail(403, 'CHAT_ACCESS_DENIED', 'Bạn không là thành viên nhóm.');
   return { s, c, classIds };
+}
+export async function chatThread(actor: AuthenticatedUser, classId: string, lecturerId: number, enrollmentId?: string, _readOnly = false) {
+  const s = await readCommunicationContext(actor, classId).then(ctx => ctx.s).catch(error => {
+    if (enrollmentId && error.code === 'CAMPAIGN_ACCESS_DENIED') fail(403, 'CLASS_ACCESS_DENIED', 'Bạn không có quyền truy cập dữ liệu lớp này.');
+    if (error.code === 'CAMPAIGN_NOT_FOUND') fail(404, 'CLASS_NOT_FOUND', 'Không tìm thấy lớp học phần.');
+    throw error;
+  });
+  return validateChatThread(s, actor, classId, lecturerId, enrollmentId);
 }
 export async function chatMessages(actor: AuthenticatedUser, classId: string, lecturerId: number, enrollmentId?: string) {
   const { s, c, classIds } = await chatThread(actor, classId, lecturerId, enrollmentId, true);
@@ -76,8 +81,13 @@ export async function sendChat(actor: AuthenticatedUser, classId: string, lectur
 export async function retractChat(actor: AuthenticatedUser, classId: string, id: string) {
   const row = await findChatRow(id, classId);
   if (!row) fail(404, 'MESSAGE_NOT_FOUND', 'Không tìm thấy tin nhắn.');
-  const before = await snapshot(); const cls = getClass(before, classId); const enrollmentId = await authorizeLegacyChatRow(before, cls, row);
-  const { s, c } = await chatThread(actor, classId, Number(row.lecturer_id), enrollmentId); requireCampaign(s, c.campaignId, actor, true);
+  const { s } = await readCommunicationContext(actor, classId).catch(error => {
+    if (!row.legacyTable && row.enrollment_id && error.code === 'CAMPAIGN_ACCESS_DENIED') fail(403, 'CLASS_ACCESS_DENIED', 'Bạn không có quyền truy cập dữ liệu lớp này.');
+    if (error.code === 'CAMPAIGN_NOT_FOUND') fail(404, 'CLASS_NOT_FOUND', 'Không tìm thấy lớp học phần.');
+    throw error;
+  });
+  const cls = getClass(s, classId); const enrollmentId = await authorizeLegacyChatRow(s, cls, row);
+  const { c } = validateChatThread(s, actor, classId, Number(row.lecturer_id), enrollmentId); requireCampaign(s, c.campaignId, actor, true);
   if (Number(row.sender_id) !== Number(actor.id)) fail(403, 'SENDER_ONLY', 'Chỉ người gửi được thu hồi tin nhắn.');
   if (row.legacyTable) {
     if (row.legacyTable === 'chat_group_messages') await db.execute({ sql: 'DELETE FROM chat_group_message_reads WHERE message_id=?', args: [row.legacyId] });

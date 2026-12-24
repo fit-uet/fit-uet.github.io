@@ -6,7 +6,7 @@ import {serviceAvailability} from './shared/utils/serviceAvailability';
 import { LogOut, User as UserIcon, CheckCircle2, LogIn, LayoutDashboard, AlertTriangle, FileText, Bell, CircleHelp, MessageCircle, GraduationCap, Settings } from 'lucide-react';
 import { API_BASE, GOOGLE_CLIENT_ID } from './shared/config';
 import { clearJsonCache, isAuthExpiredResponse, jwtExpiresAtMs } from './shared/utils/cache';
-import { MyNotifications } from './shared/components/MyNotifications';
+import { MyNotifications, prefetchMyNotifications, clearMyNotificationsCache } from './shared/components/MyNotifications';
 import { AppRoutes } from './app/AppRoutes';
 import { clearAcademicCache } from './features/academic/client';
 import { clearReportReviewCache } from './features/lecturer/pages/ReportReviewPanel';
@@ -104,6 +104,7 @@ function App() {
     clearJsonCache();
     clearAcademicCache();
     clearReportReviewCache();
+    clearMyNotificationsCache();
     setToken(null);
     setUser(null);
     setUnreadNotifications(0);
@@ -157,7 +158,11 @@ function App() {
     if (!token) return;
     try {
       const data = await requestJson<{notifications:number;chats:number}>(`${API_BASE}/api/me/unread-counts`, {headers:{Authorization:`Bearer ${token}`}});
-      setUnreadNotifications(data.notifications); setUnreadChats(data.chats);
+      setUnreadNotifications(prev => {
+        if (prev !== data.notifications) clearMyNotificationsCache(user?.id);
+        return data.notifications;
+      });
+      setUnreadChats(data.chats);
     } catch {}
   };
   const refreshUnreadNotifications = refreshUnreadCounts;
@@ -229,6 +234,8 @@ function App() {
                   <div className="relative">
                     <button
                       onClick={() => { setIsNotificationOpen(!isNotificationOpen); setIsMenuOpen(false); }}
+                      onMouseEnter={() => { if (token) prefetchMyNotifications(token, user?.id); }}
+                      onFocus={() => { if (token) prefetchMyNotifications(token, user?.id); }}
                       className="relative w-9 h-9 rounded-xl hover:bg-white/10 flex items-center justify-center transition-colors focus:outline-none cursor-pointer text-white"
                       title="Thông báo"
                     >

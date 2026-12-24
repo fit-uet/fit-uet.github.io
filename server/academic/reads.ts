@@ -13,7 +13,7 @@ const campaignIdSql = `COALESCE(json_extract(c.data,'$.campaignId'),c.semester_i
 const withoutContent = (data: string) => `json_remove(${data},'$.settings.plan','$.settings.studentGuide','$.settings.lecturerGuide','$.settings.studentFaq','$.settings.lecturerFaq','$.settings.registrationRules')`;
 // Read models use one consistent SQL snapshot, filter before transferring rows,
 // and join live legacy assignments rather than treating the academic copy as truth.
-function buildRecordCte(accessOnly=false, lookup: 'class' | 'student' | 'enrollment' = 'class'){
+function buildRecordCte(accessOnly=false, lookup: 'class' | 'student' | 'enrollment' = 'class', selfOnly=false){
  // Materialize the scope before any legacy joins. An OR against an actor at the
  // end of a LEFT JOIN chain lets SQLite read other campaigns before filtering.
  const stored=accessOnly?`json_object('id',e.id,'classId',e.class_id,'studentId',e.student_id,
@@ -29,6 +29,20 @@ function buildRecordCte(accessOnly=false, lookup: 'class' | 'student' | 'enrollm
  const scoring=accessOnly?'0 hasGrade,0 complete,0 requiresResubmission':`CASE WHEN json_extract(j,'$.internshipGrade') IS NOT NULL OR EXISTS(SELECT 1 FROM json_each(json_extract(j,'$.evaluations."'||json_extract(v,'$.id')||'"')) WHERE value IS NOT NULL) THEN 1 ELSE 0 END hasGrade,
  CASE WHEN courseCode IN ('INT3131','INT3132') THEN CASE WHEN advisor IS NOT NULL AND reviewer IS NOT NULL AND EXISTS(SELECT 1 FROM json_each(json_extract(j,'$.assignments')) a WHERE json_extract(a.value,'$.id')=json_extract(advisor,'$.assignmentId') AND json_extract(a.value,'$.lecturerId')=json_extract(advisor,'$.lecturerId') AND json_extract(a.value,'$.role')='primary') AND EXISTS(SELECT 1 FROM json_each(json_extract(j,'$.assignments')) a WHERE json_extract(a.value,'$.id')=json_extract(reviewer,'$.assignmentId') AND json_extract(a.value,'$.lecturerId')=json_extract(reviewer,'$.lecturerId') AND json_extract(a.value,'$.role')='reviewer') THEN 1 ELSE 0 END ELSE CASE WHEN json_extract(j,'$.internshipGrade') IS NOT NULL THEN 1 ELSE 0 END END complete,
  CASE WHEN courseCode IN ('INT3131','INT3132') AND EXISTS(SELECT 1 FROM json_each(json_extract(j,'$.versions')) WHERE json_extract(value,'$.state')='submitted') AND json_extract(v,'$.topicVersion') IS NOT json_extract(j,'$.topicReview.version') THEN 1 ELSE 0 END requiresResubmission`;
+ const scopePredicate = selfOnly
+   ? `(lower(json_extract(e.data,'$.email'))=actor.email
+     OR actor.lecturer=1 AND actor.identityLecturerId IS NOT NULL AND CASE WHEN json_extract(e.data,'$.legacy')=1 THEN
+       e.student_id IN (SELECT u.student_id FROM advisor_assignments aa JOIN users u ON u.id=aa.user_id
+         WHERE aa.lecturer_id=(SELECT identityLecturerId FROM actor))
+       ELSE EXISTS(SELECT 1 FROM json_each(e.data,'$.assignments') a WHERE json_extract(a.value,'$.lecturerId')=actor.identityLecturerId) END)`
+   : `(actor.role='admin' OR actor.role='student' AND lower(json_extract(e.data,'$.email'))=actor.email
+     OR actor.lecturer=1 AND CASE WHEN json_extract(e.data,'$.legacy')=1 THEN
+       e.student_id IN (SELECT u.student_id FROM advisor_assignments aa JOIN users u ON u.id=aa.user_id
+         WHERE aa.lecturer_id=(SELECT identityLecturerId FROM actor))
+       ELSE EXISTS(SELECT 1 FROM json_each(e.data,'$.assignments') a WHERE json_extract(a.value,'$.lecturerId')=actor.identityLecturerId) END)`;
+ const visiblePredicate = selfOnly
+   ? `campaignStatus!='draft' AND COALESCE(json_extract(j,'$.status'),'active')='active' AND (lower(json_extract(j,'$.email'))=actor.email OR EXISTS(SELECT 1 FROM json_each(json_extract(j,'$.assignments')) a WHERE json_extract(a.value,'$.lecturerId')=actorLecturerId))`
+   : `actor.role='admin' OR campaignStatus!='draft' AND COALESCE(json_extract(j,'$.status'),'active')='active' AND (actor.role='student' AND lower(json_extract(j,'$.email'))=actor.email OR EXISTS(SELECT 1 FROM json_each(json_extract(j,'$.assignments')) a WHERE json_extract(a.value,'$.lecturerId')=actorLecturerId))`;
  return `WITH actor_input AS MATERIALIZED (SELECT ? role,? email,? lecturer,? campaignId,? enrollmentId), actor AS MATERIALIZED (SELECT role,email,lecturer,CASE WHEN enrollmentId!='' THEN (SELECT ${campaignIdSql} FROM academic_enrollments e JOIN academic_classes c ON c.id=e.class_id WHERE e.id=actor_input.enrollmentId) ELSE campaignId END campaignId,enrollmentId,(SELECT l.id FROM lecturers l WHERE actor_input.lecturer=1 AND lower(trim(l.email))=actor_input.email LIMIT 1) identityLecturerId FROM actor_input),
  scoped_classes AS MATERIALIZED (
    SELECT c.id,c.code classCode,json_extract(c.data,'$.courseCode') courseCode,${campaignIdSql} campaignId,
@@ -39,11 +53,7 @@ function buildRecordCte(accessOnly=false, lookup: 'class' | 'student' | 'enrollm
    SELECT e.id,e.class_id,e.student_id,e.data,c.classCode,c.courseCode,c.campaignId,c.campaignStatus
    FROM ${lookup==='class'?'scoped_classes c CROSS JOIN actor CROSS JOIN academic_enrollments e':'actor CROSS JOIN academic_enrollments e JOIN scoped_classes c ON c.id=e.class_id'}
    WHERE e.class_id=c.id AND ${lookup==='enrollment'?'e.id=actor.enrollmentId':lookup==='student'?"lower(json_extract(e.data,'$.email'))=actor.email":"(actor.enrollmentId='' OR e.id=actor.enrollmentId)"}
-   AND (actor.role='admin' OR actor.role='student' AND lower(json_extract(e.data,'$.email'))=actor.email
-     OR actor.lecturer=1 AND CASE WHEN json_extract(e.data,'$.legacy')=1 THEN
-       e.student_id IN (SELECT u.student_id FROM advisor_assignments aa JOIN users u ON u.id=aa.user_id
-         WHERE aa.lecturer_id=(SELECT identityLecturerId FROM actor))
-       ELSE EXISTS(SELECT 1 FROM json_each(e.data,'$.assignments') a WHERE json_extract(a.value,'$.lecturerId')=actor.identityLecturerId) END)
+   AND ${scopePredicate}
  ), legacy_rows AS MATERIALIZED (SELECT * FROM scoped WHERE json_extract(data,'$.legacy')=1),
  raw AS MATERIALIZED (
  SELECT e.id,e.class_id,e.student_id,e.classCode,e.courseCode,e.campaignId,e.campaignStatus,${stored} j
@@ -62,7 +72,7 @@ function buildRecordCte(accessOnly=false, lookup: 'class' | 'student' | 'enrollm
  ), visible AS MATERIALIZED (
  SELECT *, CASE WHEN actor.role='admin' OR EXISTS(SELECT 1 FROM json_each(json_extract(j,'$.assignments')) a WHERE json_extract(a.value,'$.lecturerId')=actorLecturerId AND json_extract(a.value,'$.role') IN ('primary','reviewer')) THEN 1 ELSE 0 END canSeeGrades,
  ${scoring}
- FROM pairs CROSS JOIN actor WHERE actor.role='admin' OR campaignStatus!='draft' AND COALESCE(json_extract(j,'$.status'),'active')='active' AND (actor.role='student' AND lower(json_extract(j,'$.email'))=actor.email OR EXISTS(SELECT 1 FROM json_each(json_extract(j,'$.assignments')) a WHERE json_extract(a.value,'$.lecturerId')=actorLecturerId))
+ FROM pairs CROSS JOIN actor WHERE ${visiblePredicate}
  ), records AS MATERIALIZED (
  SELECT *,CASE WHEN json_extract(j,'$.lockedAt') IS NOT NULL THEN 'locked' WHEN complete=1 THEN 'complete' WHEN hasGrade=1 THEN 'partial' ELSE 'missing' END gradeStatus FROM visible
  )`;
@@ -70,6 +80,7 @@ function buildRecordCte(accessOnly=false, lookup: 'class' | 'student' | 'enrollm
 export const recordCte=buildRecordCte();
 export const accessRecordCte=buildRecordCte(true);
 export const accessRecordCteFor=(actor:AuthenticatedUser)=>buildRecordCte(true,actor.role==='student'?'student':'class');
+export const selfRecordCteFor=(actor:AuthenticatedUser)=>buildRecordCte(true,actor.role==='student'?'student':'class',true);
 const argsFor = (actor: AuthenticatedUser, id = '', enrollmentId = '') => [actor.role, actor.email.trim().toLowerCase(), actor.role === 'lecturer' || actor.role === 'admin' || actor.is_lecturer ? 1 : 0, id, enrollmentId];
 
 export async function readContext(actor: AuthenticatedUser, id = '', section = 'full', enrollmentId = '', pageQuery?:Record<string,any>,accessOnly=false) {

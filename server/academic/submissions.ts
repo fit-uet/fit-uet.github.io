@@ -4,13 +4,13 @@ import { deleteReportObject, saveReportObject, safeFilename } from '../services/
 import { verifyDriveLink } from '../services/googleDrive';
 import type { AuthenticatedUser } from '../types';
 import type { SubmissionVersion } from '../../src/shared/academic';
-import { commit, fail, snapshot } from './store';
+import { commit, enrollmentSnapshot, fail } from './store';
+import { readEnrollment } from './reads';
 import { course, currentVersion, driveUrl, getClass, getEnrollment, hasGrade, now, requireRead, requireRevision, requireWindow, requireWritable } from './domain';
 import { enrollmentView, event } from './service';
 
 export async function checkSubmissionDriveLinks(actor: AuthenticatedUser, enrollmentId: string, input: { slidesUrl?: string; demoUrl?: string }) {
-  const s = await snapshot(); const e = getEnrollment(s, enrollmentId); const c = getClass(s, e.classId);
-  requireRead(s, c, actor, e);
+  const { c } = await readEnrollment(actor, enrollmentId);
   if (course(c).group !== 'project') fail(422, 'PROJECT_ONLY', 'Kiểm tra liên kết Google Drive chỉ áp dụng cho Thực hành nghiên cứu.');
   const [slides, demo] = await Promise.all([
     verifyDriveLink('slides', input?.slidesUrl ?? ''),
@@ -20,7 +20,7 @@ export async function checkSubmissionDriveLinks(actor: AuthenticatedUser, enroll
 }
 
 export async function submitBundle(actor: AuthenticatedUser, enrollmentId: string, input: { expectedRevision: number; slidesUrl?: string; demoUrl?: string; reusePdfVersionId?: string }, file?: { bytes: Buffer; name: string; mime: string }) {
-  const s = await snapshot(); const e = getEnrollment(s, enrollmentId); const c = getClass(s, e.classId);
+  const s = await enrollmentSnapshot(enrollmentId); const e = getEnrollment(s, enrollmentId); const c = getClass(s, e.classId);
   requireRead(s, c, actor, e); requireWritable(c, e); requireRevision(e.revision, input.expectedRevision); requireWindow(c, 'submission', e);
   if (actor.role !== 'student' || e.email !== actor.email) fail(403, 'OWNER_ONLY', 'Chỉ sinh viên sở hữu được nộp bài.');
   const project = course(c).group === 'project';

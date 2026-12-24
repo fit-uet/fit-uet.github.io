@@ -31,6 +31,8 @@ import {
 } from '../services/advisorSync';
 import { cleanupChatAttachments, deleteReportObject } from '../services/storage';
 import { createNotification, insertNotification } from '../services/notifications';
+import { invalidateUnreadCountsCache } from '../services/unread';
+import { invalidateMyNotificationsCache } from '../services/myNotifications';
 import { sendQueuedNotificationBatch, emailSentTodayCount, emailDailySendCap, emailBatchSize, sendNotificationEmail } from '../services/email';
 import {
   addApprovedCompanyFromRegistration,
@@ -2363,6 +2365,8 @@ adminRouter.post('/api/admin/notifications/manual', requireAuth, requireAdmin, a
           `,
           args: [subject, body, req.user.id],
         });
+        invalidateUnreadCountsCache();
+        invalidateMyNotificationsCache();
         if (deliveryMode === 'website_only') {
           return res.json({
             success: true,

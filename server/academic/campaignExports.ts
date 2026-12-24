@@ -1,6 +1,6 @@
 import { db } from '../db';
 import type { AuthenticatedUser } from '../types';
-import { campaignEnrollments, campaignClasses, getCampaign, requireCampaign } from './campaigns';
+import { campaignClasses, requireCampaign } from './campaigns';
 import { snapshot, commitEnrollmentBatches, fail } from './store';
 import { currentVersion, totalScore, text } from './domain';
 import { autoInternshipAdvisors } from './internship';
@@ -31,11 +31,16 @@ export async function campaignExport(actor: AuthenticatedUser, id: string, datas
 }
 export async function campaignBulkLock(actor: AuthenticatedUser, id: string, input: any) {
   if (actor.role !== 'admin') fail(403, 'ADMIN_ONLY', 'Chỉ Khoa được chốt điểm.');
-  const rows = await campaignEnrollments(actor, id, input.filters || {}, true); const s = await snapshot(); const p = requireCampaign(s, id, actor, true);
+  const rows = await readCampaignEnrollments(actor, id, input.filters || {}, true);
+  const s = await snapshot({ includeLegacy: !id.endsWith(':project') }); const p = requireCampaign(s, id, actor, true);
   if (typeof input.locked !== 'boolean' || !text(input.reason)) fail(422, 'INVALID_LOCK', 'Cần trạng thái khóa và lý do.');
+  const enrollmentsById = new Map(s.enrollments.map(e => [e.id, e]));
+  const classesById = new Map(s.classes.map(c => [c.id, c]));
   const changed = [], skipped = [], legacyGradeLocks = [];
   for (const row of rows.items.filter(e => e.status !== 'withdrawn')) {
-    const e = structuredClone(s.enrollments.find(e => e.id === row.id)!); const c = s.classes.find(c => c.id === e.classId)!;
+    const found = enrollmentsById.get(row.id);
+    if (!found) continue;
+    const e = structuredClone(found); const c = classesById.get(e.classId)!;
     if (e.status === 'withdrawn') continue;
     if (input.locked && totalScore(c, e) == null) { skipped.push({ enrollmentId: e.id, reason: 'incomplete_grades' }); continue; }
     if (p.legacy) {
@@ -47,10 +52,10 @@ export async function campaignBulkLock(actor: AuthenticatedUser, id: string, inp
   return { changed: p.legacy ? rows.items.filter(e => e.status !== 'withdrawn').length - skipped.length : changed.length, skipped };
 }
 export async function campaignAutoAdvisors(actor: AuthenticatedUser, id: string, input: any) {
-  const s = await snapshot(); const p = requireCampaign(s, id, actor, true);
+  const s = await snapshot({ includeLegacy: false }); const p = requireCampaign(s, id, actor, true);
   if(p.group!=='internship')fail(422,'WRONG_COURSE','Thực hành nghiên cứu quản lý GVHD trong Danh sách sinh viên; tự phân công GVNX bằng chức năng Phân công GVNX.');
   if(p.legacy)fail(409,'LEGACY_CONTEXT','Dùng phân công GVHD của đợt Thực tập cũ.');
-  const rows = await campaignEnrollments(actor, id, input.filters || {}, true); const enrollmentIds = new Set(rows.items.map(e => e.id));
+  const rows = await readCampaignEnrollments(actor, id, input.filters || {}, true); const enrollmentIds = new Set<string>(rows.items.map(e => String(e.id)));
   let assigned = 0; const skipped: string[] = [];
   for (const c of campaignClasses(s, id).filter(c => (!input.filters?.classId || c.id === input.filters.classId) && (!input.filters?.courseCode || c.courseCode === input.filters.courseCode))) { const result = await autoInternshipAdvisors(actor, c.id, enrollmentIds); assigned += result.assigned; skipped.push(...result.skipped); }
   return { assigned, skipped };

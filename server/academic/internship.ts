@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { db } from '../db';
 import type { AuthenticatedUser } from '../types';
 import { normalizeCompanyName } from '../services/helpers';
-import { commit, commitEnrollmentBatches, fail, snapshot } from './store';
+import { commit, commitEnrollmentBatches, enrollmentSnapshot, fail, snapshot } from './store';
 import { course, getClass, getEnrollment, isBachelor, now, requireAdmin, requireRead, requireRevision, requireWindow, requireWritable, text, validateAssignments } from './domain';
 import { enrollmentView } from './service';
 
 export async function internshipAction(actor: AuthenticatedUser, id: string, input: any, action: 'preference' | 'removePreference' | 'reviewPreference' | 'confirm' | 'advisorRequest' | 'reviewAdvisorRequest') {
-  const s = await snapshot(); const e = getEnrollment(s, id); const c = getClass(s, e.classId);
+  const s = await enrollmentSnapshot(id); const e = getEnrollment(s, id); const c = getClass(s, e.classId);
   requireRead(s, c, actor, e); requireWritable(c, e); requireRevision(e.revision, input.expectedRevision);
   if (course(c).group !== 'internship') fail(422, 'WRONG_COURSE', 'Chức năng này chỉ dành cho Thực tập.');
   if (['reviewPreference', 'reviewAdvisorRequest'].includes(action)) requireAdmin(actor);
@@ -66,7 +66,7 @@ export async function internshipAction(actor: AuthenticatedUser, id: string, inp
   return enrollmentView(s, c, e, actor);
 }
 export async function autoInternshipAdvisors(actor: AuthenticatedUser, classId: string, enrollmentIds?: Set<string>) {
-  requireAdmin(actor); const s = await snapshot(); const c = getClass(s, classId); requireWritable(c);
+  requireAdmin(actor); const s = await snapshot({ includeLegacy: false }); const c = getClass(s, classId); requireWritable(c);
   if (course(c).group !== 'internship') fail(422, 'WRONG_COURSE', 'Chỉ tự phân công GVHD cho Thực tập.');
   const classIds = new Set(s.classes.filter(x => x.semesterId === c.semesterId && course(x).group === 'internship').map(x => x.id));
   const load = new Map(s.lecturers.map(l => [l.id, s.enrollments.filter(e => classIds.has(e.classId) && e.status !== 'withdrawn').flatMap(e => e.assignments.filter(a => a.role !== 'reviewer')).filter(a => a.lecturerId === l.id).length]));

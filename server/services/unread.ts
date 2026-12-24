@@ -1,6 +1,6 @@
 import { db } from '../db';
 import type { AuthenticatedUser } from '../types';
-import { accessRecordCteFor } from '../academic/reads';
+import { selfRecordCteFor } from '../academic/reads';
 
 const unreadCountsCache = new Map<number, { data: { notifications: number; chats: number }; expiresAt: number; scope:string; revision:number }>();
 
@@ -30,7 +30,7 @@ export async function unreadCounts(user: AuthenticatedUser) {
   const personal = recipients.map(recipient=>`SELECT * FROM (SELECT n.id,n.created_at,n.read_at FROM notifications n CROSS JOIN actor
       WHERE ${recipient.sql} AND n.type!='advisor_quota_exceeded' AND (actor.role='admin' OR n.type!='faq_question_created')
       AND (n.academic_class_id IS NULL OR lower(trim(n.recipient_email))=actor.email AND ${permission}) ORDER BY n.created_at DESC LIMIT 100)`).join(' UNION ALL ');
-  const result = await db.execute({ sql: `${accessRecordCteFor(user)},
+  const result = await db.execute({ sql: `${selfRecordCteFor(user)},
     personal AS (${personal}),
     notices AS (SELECT created_at,read_at FROM personal UNION ALL SELECT s.created_at,r.read_at FROM system_notifications s LEFT JOIN system_notification_reads r ON r.system_notification_id=s.id AND r.user_id=? CROSS JOIN actor WHERE s.active=1 AND (s.target_role='all' OR s.target_role=actor.role)),
     latest AS (SELECT * FROM notices ORDER BY created_at DESC LIMIT 100),

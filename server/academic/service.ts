@@ -9,7 +9,7 @@ import {
   normalized, now, requireAdmin, requireRead, requireRevision, requireWindow,
   requireWritable, reviewerLoad, reviewerPool, score, text, totalScore, validateAssignments, validateSettings,
 } from './domain';
-import { commit, commitEnrollmentBatches, fail, readPreview, savePreview, snapshot, type AcademicEvent, type Snapshot } from './store';
+import { commit, commitEnrollmentBatches, enrollmentSnapshot, fail, metadataSnapshot, readPreview, savePreview, snapshot, type AcademicEvent, type Snapshot } from './store';
 import { newCampaign } from './campaigns';
 import { editTopic, topicPermissions, topicSubmissionCurrent } from './topics';
 
@@ -51,13 +51,13 @@ export async function classDetail(classId: string, actor: AuthenticatedUser) {
     reviewerCandidates: actor.role === 'admin' ? reviewerPool(s, c.semesterId) : [], quotas: actor.role === 'admin' ? s.quotas.filter(q => q.semesterId === c.semesterId) : [] };
 }
 export async function createSemester(actor: AuthenticatedUser, year: number, term: Term) {
-  requireAdmin(actor); const s = await snapshot(); const item = newSemester(year, term);
+  requireAdmin(actor); const s = await metadataSnapshot(); const item = newSemester(year, term);
   const campaigns = ['internship', 'project'].map(group => newCampaign(item.id, group as any)).filter(p => !s.campaigns?.some(x => x.id === p.id));
   if (!s.semesters.some(x => x.id === item.id) || campaigns.length) await commit(s, actor.id, 'admin.semester.create', { semesters: [item], campaigns });
   return item;
 }
 export async function createClass(actor: AuthenticatedUser, input: { semesterId: string; courseCode: string; section: string }) {
-  requireAdmin(actor); const s = await snapshot();
+  requireAdmin(actor); const s = await metadataSnapshot();
   if (!s.semesters.some(x => x.id === input.semesterId)) fail(422, 'INVALID_SEMESTER', 'Chưa tạo học kỳ.');
   const c = newClass(input.semesterId, text(input.courseCode).toUpperCase(), text(input.section));
   if (s.classes.some(x => x.semesterId === c.semesterId && x.code === c.code)) fail(409, 'DUPLICATE_CLASS', 'Lớp đã tồn tại trong học kỳ này.');
@@ -68,15 +68,16 @@ export async function createClass(actor: AuthenticatedUser, input: { semesterId:
   await commit(s, actor.id, 'admin.class.create', { classes: [c] }); return c;
 }
 export async function updateClass(actor: AuthenticatedUser, classId: string, input: { expectedRevision: number; status?: ClassStatus; settings?: unknown; reason?: string }) {
-  requireAdmin(actor); const c = getClass(await snapshot(), classId);
+  requireAdmin(actor); const c = getClass(await metadataSnapshot(), classId);
   return fail(409, 'CAMPAIGN_CONTEXT_REQUIRED', 'Cấu hình và trạng thái được quản lý chung trong nhóm môn/học kỳ.', { campaignId: c.campaignId });
 }
 
 export async function joinInternship(actor: AuthenticatedUser, classId: string) {
-  const s = await snapshot(); const c = getClass(s, classId);
+  const s = await metadataSnapshot(); const c = getClass(s, classId);
   if(course(c).group!=='internship')fail(422,'WRONG_COURSE','Thực hành nghiên cứu được Khoa tiếp nhận theo danh sách; sinh viên không tự đăng ký lớp.');
   if (!canJoin(c, actor)) fail(403, 'JOIN_DENIED', 'Bạn không đủ điều kiện tham gia lớp Thực tập này.');
-  const existing = s.enrollments.find(e => e.classId === c.id && e.email === actor.email);
+  const existingRow = (await db.execute({ sql: `SELECT data FROM academic_enrollments WHERE class_id=? AND lower(json_extract(data,'$.email'))=lower(?) LIMIT 1`, args: [c.id, actor.email] })).rows[0];
+  const existing = existingRow ? JSON.parse(String(existingRow.data)) as CourseEnrollment : undefined;
   if (existing?.status === 'withdrawn') fail(403, 'ENROLLMENT_WITHDRAWN', 'Cần Khoa tiếp nhận lại sinh viên đã rút.');
   if (existing) return enrollmentView(s, c, existing, actor);
   const e = newEnrollment(c, { studentId: actor.email.split('@')[0], name: actor.name, dob: actor.dob, className: actor.class_name });
@@ -124,7 +125,8 @@ export function applyEnrollmentAction(s: Snapshot, c: AcademicClass, e: CourseEn
   }
 }
 export async function enrollmentAction(actor: AuthenticatedUser, enrollmentId: string, input: any, action: 'status' | 'topic' | 'topicApprove' | 'assignments' | 'review' | 'reopen' | 'gradeLock') {
-  const s = await snapshot(); const e = getEnrollment(s, enrollmentId); const c = getClass(s, e.classId);
+  const s = action === 'assignments' ? await snapshot({ includeLegacy: false }) : await enrollmentSnapshot(enrollmentId);
+  const e = getEnrollment(s, enrollmentId); const c = getClass(s, e.classId);
   applyEnrollmentAction(s, c, e, actor, input, action);
   const events: AcademicEvent[] = [];
   if (action === 'review') events.push(event(e, 'submission_review', 'Phản hồi bài nộp', e.needsRevision ? e.reviewComment : 'Đã hủy yêu cầu sửa bài.', `${e.id}:review:${e.revision + 1}`));
@@ -166,12 +168,12 @@ export function applyGrade(s: Snapshot, c: AcademicClass, e: CourseEnrollment, a
   return !beforeComplete && totalScore(c, e) != null && c.settings.notifyOnCompletion ? [event(e, 'course_evaluation_complete', `Hoàn tất đánh giá ${c.code}`, 'Giảng viên đã hoàn tất nộp đánh giá về Khoa. Điểm chính thức được công bố trên Cổng Đào tạo.', `${e.id}:${v.id}:completed`)] : [];
 }
 export async function grade(actor: AuthenticatedUser, enrollmentId: string, role: string, input: any) {
-  const s = await snapshot(); const e = getEnrollment(s, enrollmentId); const c = getClass(s, e.classId);
+  const s = await enrollmentSnapshot(enrollmentId); const e = getEnrollment(s, enrollmentId); const c = getClass(s, e.classId);
   const events = applyGrade(s,c,e,actor,role,input);
   await commit(s, actor.id, 'lecturer.grade.submit', { enrollments: [e], events }); return enrollmentView(s,c,e,actor);
 }
 export async function reviewerPreview(actor: AuthenticatedUser, semesterId: string, input: any) {
-  requireAdmin(actor); const s = await snapshot();
+  requireAdmin(actor); const s = await snapshot({ includeLegacy: false });
   if (!s.semesters.some(x => x.id === semesterId)) fail(404, 'SEMESTER_NOT_FOUND', 'Không tìm thấy học kỳ.');
   if (input.classIds && (!Array.isArray(input.classIds) || input.classIds.some(id => !s.classes.some(c => c.id === id && c.semesterId === semesterId && course(c).group==='project')))) fail(422, 'INVALID_CLASSES', 'Chỉ chọn các lớp Thực hành nghiên cứu thuộc học kỳ này.');
   const rows = allocateReviewers(s, semesterId, input.classIds);
@@ -210,7 +212,7 @@ export async function reviewerPreview(actor: AuthenticatedUser, semesterId: stri
 }
 export async function applyReviewers(actor: AuthenticatedUser, id: string) {
   requireAdmin(actor); const p = await readPreview(actor.id, id, 'reviewers'); if (p.result) return p.result;
-  const s = await snapshot(); if (s.revision !== p.revision) fail(409, 'STALE_PREVIEW', 'Phân công đã thay đổi, cần xem trước lại.');
+  const s = await snapshot({ includeLegacy: false }); if (s.revision !== p.revision) fail(409, 'STALE_PREVIEW', 'Phân công đã thay đổi, cần xem trước lại.');
   const changed: CourseEnrollment[] = [];
   if (Array.isArray(p.payload.enrollments)) {
     changed.push(...(p.payload.enrollments as CourseEnrollment[]));
@@ -235,7 +237,7 @@ export async function applyReviewers(actor: AuthenticatedUser, id: string) {
   await commitEnrollmentBatches(s, actor.id, 'admin.reviewers.apply', { enrollments: changed, previewId: id, previewResult: result, events }); return result;
 }
 export async function updateQuotas(actor: AuthenticatedUser, semesterId: string, rows: any[]) {
-  requireAdmin(actor); const s = await snapshot();
+  requireAdmin(actor); const s = await metadataSnapshot();
   if (!s.semesters.some(x => x.id === semesterId) || !Array.isArray(rows)) fail(422, 'INVALID_QUOTAS', 'Học kỳ hoặc chỉ tiêu không hợp lệ.');
   for (const [field, group] of [['maxReviews', 'project'], ['internshipMax', 'internship']] as const) {
     const p = s.campaigns?.find(p => p.id === campaignKey(semesterId, group));
@@ -250,7 +252,7 @@ export async function updateQuotas(actor: AuthenticatedUser, semesterId: string,
   await commit(s, actor.id, 'admin.quotas.update', { quotas }); return quotas;
 }
 export async function bulkLock(actor: AuthenticatedUser, classId: string, input: any) {
-  requireAdmin(actor); const s = await snapshot(); const c = getClass(s, classId); requireWritable(c);
+  requireAdmin(actor); const s = await snapshot({ includeLegacy: false }); const c = getClass(s, classId); requireWritable(c);
   if (typeof input.locked !== 'boolean' || !text(input.reason)) fail(422, 'INVALID_LOCK', 'Cần trạng thái khóa và lý do.');
   const changed: CourseEnrollment[] = []; const skipped: { enrollmentId: string; reason: string }[] = [];
   for (const row of s.enrollments.filter(e => e.classId === c.id && e.status !== 'withdrawn')) {

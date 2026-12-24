@@ -18,10 +18,10 @@ function resetPlan(s: Snapshot, actor: AuthenticatedUser, campaignId: string) {
 }
 // Explicit maintenance operation; never called during startup, import or page load.
 export async function reviewerResetPreview(actor: AuthenticatedUser, campaignId: string) {
-  return resetPlan(await snapshot(), actor, campaignId).summary;
+  return resetPlan(await snapshot({ includeLegacy: false }), actor, campaignId).summary;
 }
 export async function resetProjectReviewers(actor: AuthenticatedUser, campaignId: string, input: {expectedRevision:number;reason:string}) {
-  const s = await snapshot(), plan = resetPlan(s, actor, campaignId);
+  const s = await snapshot({ includeLegacy: false }), plan = resetPlan(s, actor, campaignId);
   requireRevision(s.revision, input.expectedRevision);
   if (!text(input.reason)) fail(422, 'REASON_REQUIRED', 'Cần lý do gỡ phân công GVNX.');
   if (plan.summary.protectedEnrollments.length) fail(409, 'EVALUATED_ASSIGNMENT', 'Có hồ sơ đã chấm hoặc khóa điểm; chưa gỡ bất kỳ phân công nào.', plan.summary.protectedEnrollments);

@@ -1,6 +1,6 @@
 import type { AuthenticatedUser } from '../types';
 import type { AcademicEvent, Snapshot } from './store';
-import { commit, fail, snapshot } from './store';
+import { commit, enrollmentSnapshot, fail, snapshot } from './store';
 import { course, getClass, getEnrollment, hasGrade, isBachelor, lecturerFor, now, requireRevision, text } from './domain';
 import { deliverAcademicOutbox } from './outbox';
 import { enrollmentView, event } from './service';
@@ -11,7 +11,7 @@ export async function requestAdvisorChange(
   enrollmentId: string,
   input: { reason: string; targetLecturerId: number; expectedRevision?: number }
 ) {
-  const s = await snapshot();
+  const s = await enrollmentSnapshot(enrollmentId);
   const e = getEnrollment(s, enrollmentId);
   const c = getClass(s, e.classId);
 
@@ -100,7 +100,7 @@ export async function cancelAdvisorChange(
   enrollmentId: string,
   input?: { expectedRevision?: number }
 ) {
-  const s = await snapshot();
+  const s = await enrollmentSnapshot(enrollmentId);
   const e = getEnrollment(s, enrollmentId);
   const c = getClass(s, e.classId);
 
@@ -128,7 +128,7 @@ export async function reviewAdvisorChange(
   enrollmentId: string,
   input: { status: 'approved' | 'rejected'; reviewComment?: string; expectedRevision?: number }
 ) {
-  const s = await snapshot();
+  const s = await enrollmentSnapshot(enrollmentId);
   const e = getEnrollment(s, enrollmentId);
   const c = getClass(s, e.classId);
 
@@ -270,7 +270,7 @@ export async function bulkReviewAdvisorChanges(
     reviewComment?: string;
   }
 ) {
-  const s = await snapshot();
+  const s = await snapshot({ includeLegacy: false });
   const isAdmin = actor.role === 'admin';
   const lecturer = lecturerFor(s, actor);
   if (!isAdmin && !lecturer) {

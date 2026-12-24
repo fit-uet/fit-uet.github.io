@@ -1,6 +1,8 @@
 import { db } from '../db';
 import { NotificationInput } from '../types';
 import { sendNotificationEmail } from './email';
+import { invalidateUnreadCountsCache } from './unread';
+import { invalidateMyNotificationsCache } from './myNotifications';
 
 export async function insertNotification(data: NotificationInput) {
   if (!data.recipient_email) return null;
@@ -10,6 +12,8 @@ export async function insertNotification(data: NotificationInput) {
           VALUES (?, ?, ?, ?, ?, ?, datetime('now', '+7 hours'))`,
     args: [data.user_id || null, data.recipient_email, data.type, data.subject, data.body, status],
   });
+  invalidateUnreadCountsCache(data.user_id || undefined);
+  invalidateMyNotificationsCache(data.user_id || undefined);
   return { id: Number(result.lastInsertRowid), status } as const;
 }
 

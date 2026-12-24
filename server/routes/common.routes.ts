@@ -1,10 +1,10 @@
-import { unreadCounts } from '../services/unread';
+import { unreadCounts, invalidateUnreadCountsCache } from '../services/unread';
+import { myNotifications, invalidateMyNotificationsCache } from '../services/myNotifications';
 import { Router } from 'express';
 import { db } from '../db';
 import { requireAuth, requireStudentOrAdmin } from '../middlewares/auth';
 import { cleanStudentName, rowsToSettings, getItCompanyNameSet } from '../services/helpers';
 import { createNotification } from '../services/notifications';
-import { visibleAcademicNotifications } from '../academic/notificationAccess';
 import {
   DEFAULT_ALLOWED_REGISTRATION_COHORTS,
   DEFAULT_REGISTRATION_RULES,
@@ -145,60 +145,11 @@ commonRouter.get('/api/me/unread-counts', requireAuth, async (req: any, res: any
 // Notifications
 commonRouter.get('/api/notifications/my', requireAuth, async (req: any, res: any) => {
   try {
-    const email = String(req.user.email || '').trim();
-    const personalEmail = String(req.user.personal_email || '').trim();
-    const userId = req.user.id ? Number(req.user.id) : null;
-
-    const personalRows = (await db.execute({
-      sql: `
-        SELECT id, 'personal' as source, type, subject, body, status, error, created_at, sent_at, read_at, recipient_email, academic_class_id, academic_enrollment_id, academic_campaign_id, academic_audience_class_ids
-        FROM (
-          SELECT id, type, subject, body, status, error, created_at, sent_at, read_at, recipient_email, academic_class_id, academic_enrollment_id, academic_campaign_id, academic_audience_class_ids
-          FROM notifications
-          WHERE user_id = ? AND type != 'advisor_quota_exceeded'
-          UNION
-          SELECT id, type, subject, body, status, error, created_at, sent_at, read_at, recipient_email, academic_class_id, academic_enrollment_id, academic_campaign_id, academic_audience_class_ids
-          FROM notifications
-          WHERE user_id IS NULL
-            AND (
-              recipient_email = ? COLLATE NOCASE
-              OR (? != '' AND recipient_email = ? COLLATE NOCASE)
-            )
-            AND type != 'advisor_quota_exceeded'
-        )
-        ORDER BY created_at DESC
-        LIMIT 100
-      `,
-      args: [userId, email, personalEmail, personalEmail],
-    })).rows as any[];
-    const userRole = String(req.user.role || 'student').toLowerCase();
-    const scopedPersonalRows = await visibleAcademicNotifications(personalRows, email);
-    const filteredPersonalRows = scopedPersonalRows.filter((row: any) => {
-      if (userRole !== 'admin') {
-        if (row.type === 'faq_question_created' || row.type === 'advisor_quota_exceeded') {
-          return false;
-        }
-      }
-      return true;
-    });
-    const systemRows = (await db.execute({
-      sql: `
-        SELECT s.id, 'system' as source, s.type, s.subject, s.body, 'system' as status, NULL as error, s.created_at, NULL as sent_at, r.read_at
-        FROM system_notifications s
-        LEFT JOIN system_notification_reads r ON r.system_notification_id = s.id AND r.user_id = ?
-        WHERE s.active = 1
-          AND (s.target_role = 'all' OR s.target_role = ?)
-        ORDER BY s.created_at DESC
-        LIMIT 100
-      `,
-      args: [req.user.id, req.user.role || 'student'],
-    })).rows as any[];
-    const rows = [...filteredPersonalRows, ...systemRows]
-      .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime())
-      .slice(0, 100);
-    const unread = rows.filter(row => !row.read_at).length;
-    res.json({ rows, unread });
+    const limit = req.query.limit ? Number(req.query.limit) : 100;
+    const data = await myNotifications(req.user, limit);
+    res.json(data);
   } catch (e: any) {
+    console.error('[notifications/my]', e);
     res.status(500).json({ error: 'Database error: ' + e.message });
   }
 });
@@ -218,6 +169,8 @@ commonRouter.put('/api/notifications/my/system/:id/read', requireAuth, async (re
       `,
       args: [id, req.user.id],
     });
+    invalidateMyNotificationsCache(req.user.id);
+    invalidateUnreadCountsCache(req.user.id);
     res.json({ success: true });
   } catch (e: any) {
     res.status(500).json({ error: 'Database error: ' + e.message });
@@ -226,14 +179,29 @@ commonRouter.put('/api/notifications/my/system/:id/read', requireAuth, async (re
 
 commonRouter.put('/api/notifications/my/:id/read', requireAuth, async (req: any, res: any) => {
   try {
+    const email = String(req.user.email || '').trim();
+    const personalEmail = String(req.user.personal_email || '').trim();
     await db.execute({
       sql: `
         UPDATE notifications
         SET read_at = COALESCE(read_at, datetime('now', '+7 hours'))
-        WHERE id = ? AND (user_id = ? OR (user_id IS NULL AND recipient_email = ? COLLATE NOCASE))
+        WHERE id = ?
+          AND read_at IS NULL
+          AND (
+            user_id = ?
+            OR (
+              user_id IS NULL
+              AND (
+                recipient_email = ? COLLATE NOCASE
+                OR (? != '' AND recipient_email = ? COLLATE NOCASE)
+              )
+            )
+          )
       `,
-      args: [Number(req.params.id), req.user.id, req.user.email],
+      args: [Number(req.params.id), req.user.id, email, personalEmail, personalEmail],
     });
+    invalidateMyNotificationsCache(req.user.id);
+    invalidateUnreadCountsCache(req.user.id);
     res.json({ success: true });
   } catch (e: any) {
     res.status(500).json({ error: 'Database error: ' + e.message });
@@ -245,30 +213,37 @@ commonRouter.put('/api/notifications/my/read-all', requireAuth, async (req: any,
     const email = String(req.user.email || '').trim();
     const personalEmail = String(req.user.personal_email || '').trim();
     const userId = req.user.id ? Number(req.user.id) : null;
-    await db.execute({
-      sql: `
-        UPDATE notifications
-        SET read_at = COALESCE(read_at, datetime('now', '+7 hours'))
-        WHERE user_id = ?
-           OR (
-             user_id IS NULL
-             AND (
-               recipient_email = ? COLLATE NOCASE
-               OR (? != '' AND recipient_email = ? COLLATE NOCASE)
-             )
-           )
-      `,
-      args: [userId, email, personalEmail, personalEmail],
-    });
-    await db.execute({
-      sql: `
-        INSERT OR REPLACE INTO system_notification_reads (system_notification_id, user_id, read_at)
-        SELECT id, ?, datetime('now', '+7 hours')
-        FROM system_notifications
-        WHERE active = 1 AND (target_role = 'all' OR target_role = ?)
-      `,
-      args: [req.user.id, req.user.role || 'student'],
-    });
+    await db.batch([
+      {
+        sql: `
+          UPDATE notifications
+          SET read_at = datetime('now', '+7 hours')
+          WHERE read_at IS NULL
+            AND (
+              user_id = ?
+              OR (
+                user_id IS NULL
+                AND (
+                  recipient_email = ? COLLATE NOCASE
+                  OR (? != '' AND recipient_email = ? COLLATE NOCASE)
+                )
+              )
+            )
+        `,
+        args: [userId, email, personalEmail, personalEmail],
+      },
+      {
+        sql: `
+          INSERT OR REPLACE INTO system_notification_reads (system_notification_id, user_id, read_at)
+          SELECT id, ?, datetime('now', '+7 hours')
+          FROM system_notifications
+          WHERE active = 1 AND (target_role = 'all' OR target_role = ?)
+        `,
+        args: [req.user.id, req.user.role || 'student'],
+      },
+    ], 'write');
+    invalidateMyNotificationsCache(req.user.id);
+    invalidateUnreadCountsCache(req.user.id);
     res.json({ success: true });
   } catch (e: any) {
     res.status(500).json({ error: 'Database error: ' + e.message });
