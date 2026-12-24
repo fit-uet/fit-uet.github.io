@@ -5,10 +5,11 @@ import type { Snapshot } from '../../server/academic/store';
 import type { AcademicClass, CourseEnrollment, LecturerInfo } from '../../src/shared/academic';
 import { EMPTY_CLASS_SETTINGS } from '../../src/shared/academic';
 import { createAcademicFixture } from './fixture';
-import { createClass, createSemester, reviewerPreview, updateQuotas } from '../../server/academic/service';
+import { applyReviewers, createClass, createSemester, reviewerPreview, updateQuotas } from '../../server/academic/service';
+import { resetProjectReviewers } from '../../server/academic/reviewerReset';
 import { updateCampaign } from '../../server/academic/campaigns';
 import { getClass, newEnrollment } from '../../server/academic/domain';
-import { commit, snapshot } from '../../server/academic/store';
+import { commit, commitEnrollmentBatches, snapshot } from '../../server/academic/store';
 
 function makeSnapshot(
   lecturers: LecturerInfo[],
@@ -299,4 +300,51 @@ test('reviewerPreview service returns lecturer fairness summary and updates load
   const l3 = capped.summary.find(x => x.lecturerId === 3)!;
   assert.equal(l3.reviewsAfter, 0);
   assert.equal(l3.maxReviews, 0);
+});
+
+test('applyReviewers and resetProjectReviewers automatically batch >1.8MB payloads cleanly without COMMAND_TOO_LARGE', async () => {
+  await createAcademicFixture();
+  const admin = { id: 1, email: 'admin@vnu.edu.vn', name: 'Khoa', role: 'admin' as const };
+  const sem = await createSemester(admin, 2026, '1');
+  const created = await createClass(admin, { semesterId: sem.id, courseCode: 'INT3132', section: '1' });
+  const camp = (await snapshot()).campaigns!.find(p => p.id === created.campaignId)!;
+  await updateCampaign(admin, camp.id, { expectedRevision: camp.revision, status: 'active' });
+
+  const s0 = await snapshot();
+  const cls = getClass(s0, created.id);
+  const longTopic = 'Nghiên cứu, thiết kế và triển khai hệ thống phân tích dữ liệu thời gian thực quy mô lớn trên nền tảng phân tán đa cụm với cơ chế giám sát chất lượng dữ liệu tự động và tối ưu hiệu năng truy vấn ';
+  const enrollments: CourseEnrollment[] = [];
+  for (let i = 0; i < 700; i++) {
+    const sid = String(24020001 + i);
+    const e = newEnrollment(cls, { studentId: sid, name: `Sinh viên kiểm thử tải lớn ${i + 1}`, className: 'K69-CS' });
+    e.topic = `${longTopic} #${i + 1}`;
+    e.versions[0].title = e.topic;
+    e.versions[0].slidesUrl = `https://docs.google.com/presentation/d/slide-very-long-identifier-for-student-${i + 1}/edit`;
+    e.versions[0].demoUrl = `https://drive.google.com/file/d/video-very-long-identifier-for-student-${i + 1}/view`;
+    e.assignments.push({ id: `p-${i}`, lecturerId: (i % 3) + 1, role: 'primary', assignedAt: '2026-09-01T00:00:00Z' });
+    enrollments.push(e);
+  }
+  // Verify raw combined size would have blown past the 1.8MB single-command cap (~2x with before + events).
+  assert.ok(Buffer.byteLength(JSON.stringify(enrollments)) * 2 > 1_800_000);
+  await commitEnrollmentBatches(s0, admin.id, 'test.seed_large', { enrollments });
+
+  const preview = await reviewerPreview(admin, sem.id, {});
+  assert.equal(preview.stats.assigned, 700);
+  assert.equal(preview.stats.unassigned, 0);
+  assert.ok(preview.stats.maxAbsDiff <= 1);
+
+  const applied = await applyReviewers(admin, preview.id);
+  assert.equal(applied.assigned, 700);
+  assert.equal(applied.unassigned, 0);
+  // Idempotent replay still returns cached result cleanly
+  assert.deepEqual(await applyReviewers(admin, preview.id), applied);
+
+  const afterApply = await snapshot();
+  assert.equal(afterApply.enrollments.filter(e => e.assignments.some(a => a.role === 'reviewer')).length, 700);
+
+  // Resetting all 700 reviewers also succeeds cleanly across chunks
+  const reset = await resetProjectReviewers(admin, created.campaignId, { expectedRevision: afterApply.revision, reason: 'Kiểm thử gỡ hàng loạt lớn' });
+  assert.equal(reset.changed, 700);
+  const afterReset = await snapshot();
+  assert.equal(afterReset.enrollments.filter(e => e.assignments.some(a => a.role === 'reviewer')).length, 0);
 });

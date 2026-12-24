@@ -1,7 +1,7 @@
 import type { AuthenticatedUser } from '../types';
 import { campaignClasses, requireCampaign } from './campaigns';
 import { hasGrade, requireAdmin, requireRevision, text } from './domain';
-import { commit, fail, snapshot, type Snapshot } from './store';
+import { commitEnrollmentBatches, fail, snapshot, type Snapshot } from './store';
 
 function resetPlan(s: Snapshot, actor: AuthenticatedUser, campaignId: string) {
   requireAdmin(actor);
@@ -27,6 +27,6 @@ export async function resetProjectReviewers(actor: AuthenticatedUser, campaignId
   if (plan.summary.protectedEnrollments.length) fail(409, 'EVALUATED_ASSIGNMENT', 'Có hồ sơ đã chấm hoặc khóa điểm; chưa gỡ bất kỳ phân công nào.', plan.summary.protectedEnrollments);
   if (!plan.targets.length) return {...plan.summary, changed:0};
   const enrollments = plan.targets.map(original => { const e=structuredClone(original); e.assignments=e.assignments.filter(a=>a.role!=='reviewer'); return e; });
-  await commit(s, actor.id, 'admin.reviewers.reset', {enrollments}, text(input.reason));
+  await commitEnrollmentBatches(s, actor.id, 'admin.reviewers.reset', { enrollments }, text(input.reason));
   return {...plan.summary, changed:enrollments.length};
 }

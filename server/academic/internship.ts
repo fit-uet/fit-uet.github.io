@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { db } from '../db';
 import type { AuthenticatedUser } from '../types';
 import { normalizeCompanyName } from '../services/helpers';
-import { commit, fail, snapshot } from './store';
+import { commit, commitEnrollmentBatches, fail, snapshot } from './store';
 import { course, getClass, getEnrollment, isBachelor, now, requireAdmin, requireRead, requireRevision, requireWindow, requireWritable, text, validateAssignments } from './domain';
 import { enrollmentView } from './service';
 
@@ -78,5 +78,5 @@ export async function autoInternshipAdvisors(actor: AuthenticatedUser, classId: 
     if (!l) { skipped.push(e.id); continue; }
     e.assignments.push({ id: randomUUID(), lecturerId: l.id, role: 'primary', assignedAt: now() }); load.set(l.id, load.get(l.id)! + 1); changed.push(e);
   }
-  await commit(s, actor.id, 'admin.internship.auto_advisors', { enrollments: changed }); return { assigned: changed.length, skipped };
+  await commitEnrollmentBatches(s, actor.id, 'admin.internship.auto_advisors', { enrollments: changed }); return { assigned: changed.length, skipped };
 }

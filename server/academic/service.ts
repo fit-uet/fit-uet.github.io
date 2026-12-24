@@ -9,7 +9,7 @@ import {
   normalized, now, requireAdmin, requireRead, requireRevision, requireWindow,
   requireWritable, reviewerLoad, reviewerPool, score, text, totalScore, validateAssignments, validateSettings,
 } from './domain';
-import { commit, fail, readPreview, savePreview, snapshot, type AcademicEvent, type Snapshot } from './store';
+import { commit, commitEnrollmentBatches, fail, readPreview, savePreview, snapshot, type AcademicEvent, type Snapshot } from './store';
 import { newCampaign } from './campaigns';
 import { editTopic, topicPermissions, topicSubmissionCurrent } from './topics';
 
@@ -194,7 +194,8 @@ export async function reviewerPreview(actor: AuthenticatedUser, semesterId: stri
     row.loadAfter = before + 1;
   }
   const { summary, stats } = buildReviewerSummary(s, semesterId, rows);
-  const preview = await savePreview(actor.id, 'reviewers', s, { semesterId, rows, enrollments: changed });
+  const compactRows = rows.map(r => ({ enrollmentId: r.enrollmentId, lecturerId: r.lecturerId, reason: r.reason }));
+  const preview = await savePreview(actor.id, 'reviewers', s, { semesterId, rows: compactRows });
   return {
     ...preview,
     rows: rows.map(row => {
@@ -210,14 +211,28 @@ export async function reviewerPreview(actor: AuthenticatedUser, semesterId: stri
 export async function applyReviewers(actor: AuthenticatedUser, id: string) {
   requireAdmin(actor); const p = await readPreview(actor.id, id, 'reviewers'); if (p.result) return p.result;
   const s = await snapshot(); if (s.revision !== p.revision) fail(409, 'STALE_PREVIEW', 'Phân công đã thay đổi, cần xem trước lại.');
-  const result = { assigned: p.payload.enrollments.length, unassigned: p.payload.rows.filter(r => r.lecturerId == null).length };
+  const changed: CourseEnrollment[] = [];
+  if (Array.isArray(p.payload.enrollments)) {
+    changed.push(...(p.payload.enrollments as CourseEnrollment[]));
+  } else {
+    const candidate = structuredClone(s);
+    for (const row of (p.payload.rows || []) as { enrollmentId: string; lecturerId: number | null }[]) {
+      if (row.lecturerId == null) continue;
+      const e = getEnrollment(candidate, row.enrollmentId);
+      const c = getClass(candidate, e.classId);
+      e.assignments = validateAssignments(candidate, c, e, [...e.assignments, { lecturerId: row.lecturerId, role: 'reviewer' }]);
+      candidate.enrollments[candidate.enrollments.findIndex(x => x.id === e.id)] = e;
+      changed.push(e);
+    }
+  }
+  const result = { assigned: changed.length, unassigned: (p.payload.rows || []).filter((r: any) => r.lecturerId == null).length };
   const events: AcademicEvent[] = [];
-  for (const e of p.payload.enrollments as CourseEnrollment[]) {
+  for (const e of changed) {
     const a = e.assignments.find(a => a.role === 'reviewer')!; const l = s.lecturers.find(l => l.id === a.lecturerId)!;
     const cls = getClass(s, e.classId);
     events.push({ ...event(e, 'reviewer_assigned', `Phân công nhận xét ${cls.code}`, `Thầy/Cô được phân công nhận xét cho sinh viên ${e.name} (${e.studentId}), lớp ${cls.code}, ${s.semesters.find(x => x.id === cls.semesterId)?.name}.`), email: l.email });
   }
-  await commit(s, actor.id, 'admin.reviewers.apply', { enrollments: p.payload.enrollments, previewId: id, previewResult: result, events }); return result;
+  await commitEnrollmentBatches(s, actor.id, 'admin.reviewers.apply', { enrollments: changed, previewId: id, previewResult: result, events }); return result;
 }
 export async function updateQuotas(actor: AuthenticatedUser, semesterId: string, rows: any[]) {
   requireAdmin(actor); const s = await snapshot();
@@ -243,5 +258,5 @@ export async function bulkLock(actor: AuthenticatedUser, classId: string, input:
     if (input.locked && totalScore(c, e) == null) { skipped.push({ enrollmentId: e.id, reason: 'incomplete_grades' }); continue; }
     e.lockedAt = input.locked ? now() : null; changed.push(e);
   }
-  await commit(s, actor.id, 'admin.grades.bulk_lock', { enrollments: changed }, text(input.reason)); return { changed: changed.length, skipped };
+  await commitEnrollmentBatches(s, actor.id, 'admin.grades.bulk_lock', { enrollments: changed }, text(input.reason)); return { changed: changed.length, skipped };
 }

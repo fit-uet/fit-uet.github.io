@@ -87,6 +87,108 @@ export async function commit(s: Snapshot, actorId: number, action: string, chang
     throw error;
   }
 }
+export async function commitEnrollmentBatches(
+  s: Snapshot,
+  actorId: number,
+  action: string,
+  changes: {
+    enrollments: CourseEnrollment[];
+    events?: AcademicEvent[];
+    legacyGradeLocks?: { userId: number; lockedAt: string | null }[];
+    previewId?: string;
+    previewResult?: unknown;
+  },
+  reason = '',
+  targetMaxBytes = 750_000,
+) {
+  const { enrollments, events = [], legacyGradeLocks, previewId, previewResult } = changes;
+  if (!enrollments.length) {
+    await commit(
+      s,
+      actorId,
+      action,
+      {
+        enrollments: [],
+        ...(changes.events !== undefined ? { events } : {}),
+        ...(legacyGradeLocks !== undefined ? { legacyGradeLocks } : {}),
+        ...(previewId !== undefined ? { previewId, previewResult } : {}),
+      },
+      reason,
+    );
+    return;
+  }
+
+  const beforeById = new Map(s.enrollments.map(e => [e.id, e]));
+  const eventsByEnrollment = new Map<string, AcademicEvent[]>();
+  const orphanEvents: AcademicEvent[] = [];
+  for (const ev of events) {
+    if (ev.enrollmentId && beforeById.has(ev.enrollmentId)) {
+      const list = eventsByEnrollment.get(ev.enrollmentId);
+      if (list) list.push(ev);
+      else eventsByEnrollment.set(ev.enrollmentId, [ev]);
+    } else {
+      orphanEvents.push(ev);
+    }
+  }
+
+  const baseOverhead =
+    Buffer.byteLength(
+      JSON.stringify({
+        lecturerGuards: s.lecturers,
+        legacyGradeLocks: legacyGradeLocks || [],
+        previewId,
+        previewResult,
+        orphanEvents,
+      }),
+    ) + 2_048;
+
+  const chunks: { enrollments: CourseEnrollment[]; events: AcademicEvent[] }[] = [];
+  let currentEnrollments: CourseEnrollment[] = [];
+  let currentEvents: AcademicEvent[] = [];
+  let currentBytes = baseOverhead;
+
+  for (const e of enrollments) {
+    const eEvents = eventsByEnrollment.get(e.id) || [];
+    const itemBytes =
+      Buffer.byteLength(JSON.stringify(e)) +
+      Buffer.byteLength(JSON.stringify(beforeById.get(e.id) ?? null)) +
+      (eEvents.length ? Buffer.byteLength(JSON.stringify(eEvents)) : 2) +
+      64;
+    if (currentEnrollments.length > 0 && currentBytes + itemBytes > targetMaxBytes) {
+      chunks.push({ enrollments: currentEnrollments, events: currentEvents });
+      currentEnrollments = [];
+      currentEvents = [];
+      currentBytes = baseOverhead;
+    }
+    currentEnrollments.push(e);
+    if (eEvents.length) currentEvents.push(...eEvents);
+    currentBytes += itemBytes;
+  }
+  if (currentEnrollments.length) {
+    chunks.push({ enrollments: currentEnrollments, events: currentEvents });
+  }
+  if (orphanEvents.length && chunks.length) {
+    chunks[chunks.length - 1].events.push(...orphanEvents);
+  }
+
+  for (let i = 0; i < chunks.length; i++) {
+    const isLast = i === chunks.length - 1;
+    const chunk = chunks[i];
+    await commit(
+      { ...s, revision: s.revision + i },
+      actorId,
+      action,
+      {
+        enrollments: chunk.enrollments,
+        ...(changes.events !== undefined ? { events: chunk.events } : {}),
+        ...(isLast && legacyGradeLocks !== undefined ? { legacyGradeLocks } : {}),
+        ...(isLast && previewId !== undefined ? { previewId, previewResult } : {}),
+      },
+      reason,
+    );
+  }
+}
+
 export async function savePreview(actorId: number, kind: string, s: Snapshot, payload: unknown) {
   const id = randomUUID();
   const expiresAt = new Date(Date.now() + 30 * 60_000).toISOString();

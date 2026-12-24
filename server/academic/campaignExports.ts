@@ -1,7 +1,7 @@
 import { db } from '../db';
 import type { AuthenticatedUser } from '../types';
 import { campaignEnrollments, campaignClasses, getCampaign, requireCampaign } from './campaigns';
-import { snapshot, commit, fail } from './store';
+import { snapshot, commitEnrollmentBatches, fail } from './store';
 import { currentVersion, totalScore, text } from './domain';
 import { autoInternshipAdvisors } from './internship';
 import { GROUP_NAMES, TOPIC_STATUS_NAMES } from '../../src/shared/academic';
@@ -43,7 +43,7 @@ export async function campaignBulkLock(actor: AuthenticatedUser, id: string, inp
       if (u) legacyGradeLocks.push({ userId: Number(u.id), lockedAt: input.locked ? new Date().toISOString() : null });
     } else { e.lockedAt = input.locked ? new Date().toISOString() : null; changed.push(e); }
   }
-  await commit(s, actor.id, 'admin.campaign.grade_locks', { enrollments: changed, legacyGradeLocks }, text(input.reason));
+  await commitEnrollmentBatches(s, actor.id, 'admin.campaign.grade_locks', { enrollments: changed, legacyGradeLocks }, text(input.reason));
   return { changed: p.legacy ? rows.items.filter(e => e.status !== 'withdrawn').length - skipped.length : changed.length, skipped };
 }
 export async function campaignAutoAdvisors(actor: AuthenticatedUser, id: string, input: any) {
