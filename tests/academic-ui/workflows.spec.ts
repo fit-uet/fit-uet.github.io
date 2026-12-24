@@ -665,7 +665,7 @@ test('old project links use the unified list for Khoa and lecturers without memb
     await expect(page.getByRole('button',{name:/^(Mở|Xem) hồ sơ$/})).toHaveCount(0);
     await expect(page.getByRole('dialog',{name:'Hồ sơ sinh viên',exact:true})).toHaveCount(0);
    }
-   expect(detailRequests).toEqual([]);await page.goto(`/#/campaigns/${c.campaignId}?tab=students&panel=grades&enrollmentId=${enrollment.id}`);await expect(page.locator('main h1')).toHaveText('Chấm điểm');await expect(page.getByRole('region',{name:'Đánh giá',exact:true})).toBeVisible();expect(detailRequests.length).toBeGreaterThan(0);expect(errors).toEqual([]);
+   expect(detailRequests).toEqual([]);await page.goto(`/#/campaigns/${c.campaignId}?tab=students&panel=grades&enrollmentId=${enrollment.id}`);await expect(page.locator('main h1')).toHaveText('Bảng điểm');await expect(page.getByRole('region',{name:'Đánh giá',exact:true})).toBeVisible();expect(detailRequests.length).toBeGreaterThan(0);expect(errors).toEqual([]);
   }finally{await context.close();}
  }
 });
@@ -1077,6 +1077,42 @@ test('project student list and grading tables sort via backend query params and 
   await finalHeader.getByRole('button',{name:'Tổng kết',exact:true}).click();
   await expect(finalHeader).toHaveAttribute('aria-sort','ascending');
   await expect(page).toHaveURL(/sort=finalScore&dir=asc/);
+  expect(errors).toEqual([]);
+ }finally{
+  await context.close();
+ }
+});
+
+test('lecturer distinguishes advising vs reviewing roles with quick filter pills, visual badges and personalized Bảng điểm KPIs',async({browser})=>{
+ const {page,context,classes,errors}=await session(browser,'lecturer');
+ const c=classes.find(x=>x.courseCode==='INT3132')!;
+ try{
+  await page.goto(`/#/campaigns/${c.campaignId}?tab=students`);
+  const roleGroup=page.getByRole('group',{name:'Vai trò của tôi',exact:true});
+  await expect(roleGroup).toBeVisible();
+  await expect(roleGroup.getByRole('button',{name:/^Tất cả/})).toHaveAttribute('aria-pressed','true');
+  await expect(roleGroup.getByRole('button',{name:/^Hướng dẫn · 60%/})).toBeVisible();
+  await expect(roleGroup.getByRole('button',{name:/^Nhận xét · 40%/})).toBeVisible();
+  await expect(page.getByRole('button',{name:/^Chưa chấm phần của tôi/})).toBeVisible();
+
+  await roleGroup.getByRole('button',{name:/^Hướng dẫn · 60%/}).click();
+  await expect(page).toHaveURL(/myRole=primary/);
+  await expect(roleGroup.getByRole('button',{name:/^Hướng dẫn · 60%/})).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('tbody tr').first()).toContainText('GVHD · 60%');
+
+  await page.getByRole('button',{name:/^Chưa chấm phần của tôi/}).click();
+  await expect(page).toHaveURL(/gradeStatus=myMissing/);
+  await page.getByRole('button',{name:/^Chưa chấm phần của tôi/}).click();
+  await expect(page).not.toHaveURL(/gradeStatus=myMissing/);
+
+  await feature(page,'grades');
+  await expect(page.locator('main h1')).toHaveText('Bảng điểm');
+  const kpiBox=page.locator('[aria-label="Tiến độ chấm điểm của tôi"]');
+  await expect(kpiBox).toBeVisible();
+  await expect(kpiBox.getByRole('button',{name:/Chấm GVHD — 60%/})).toBeVisible();
+  await expect(kpiBox.getByRole('button',{name:/Chấm GVNX — 40%/})).toBeVisible();
+  await kpiBox.getByRole('button',{name:/Chấm GVHD — 60%/}).click();
+  await expect(page).toHaveURL(/myRole=primary/);
   expect(errors).toEqual([]);
  }finally{
   await context.close();

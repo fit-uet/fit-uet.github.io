@@ -212,3 +212,52 @@ test('unread count endpoint logic returns counts without notification bodies or 
   const scoreRows=await legacyRows(legacyScoreReq,legacyScoreSql);
   assert.equal(scoreRows[0].student_id,'24020005');assert.equal(scoreRows[1].student_id,'24020006');assert.equal(scoreRows[2].final_score,null);
  });
+
+ test('myRole, myMissing/mySubmitted and roleSummary separate advising vs reviewing cleanly for lecturers and admin teaching view',async()=>{
+  // Give alpha (lecturerId=1) 2 reviewer assignments (1 graded, 1 ungraded) and 1 co-advisor assignment on odd rows
+  const s=await snapshot();
+  const oddUngraded=structuredClone(s.enrollments.find(e=>e.studentId==='24020001')!);
+  oddUngraded.assignments=[{id:'p-1',role:'primary',lecturerId:3,assignedAt:'2026-09-01T00:00:00Z'},{id:'r-1',role:'reviewer',lecturerId:1,assignedAt:'2026-09-01T00:00:00Z'}];
+  const oddGraded=structuredClone(s.enrollments.find(e=>e.studentId==='24020003')!);
+  oddGraded.assignments=[{id:'p-3',role:'primary',lecturerId:3,assignedAt:'2026-09-01T00:00:00Z'},{id:'r-3',role:'reviewer',lecturerId:1,assignedAt:'2026-09-01T00:00:00Z'}];
+  oddGraded.evaluations[currentVersion(oddGraded).id].reviewer={score:9.0,comment:'Tốt',lecturerId:1,assignmentId:'r-3',submittedAt:'2026-12-14',updatedAt:'2026-12-14'};
+  const oddCo=structuredClone(s.enrollments.find(e=>e.studentId==='24020007')!);
+  oddCo.assignments=[{id:'p-7',role:'primary',lecturerId:3,assignedAt:'2026-09-01T00:00:00Z'},{id:'co-7',role:'co',lecturerId:1,assignedAt:'2026-09-01T00:00:00Z'},{id:'r-7',role:'reviewer',lecturerId:2,assignedAt:'2026-09-01T00:00:00Z'}];
+  await commit(s,1,'admin.test.roles',{enrollments:[oddUngraded,oddGraded,oddCo]});
+
+  const allPage=await readCampaignEnrollments(alpha,campaignId,{projection:'student-list',limit:100});
+  assert.equal(allPage.total,45);
+  assert.deepEqual((allPage as any).roleSummary,{
+    all:45,primary:42,primaryGraded:21,reviewer:2,reviewerGraded:1,co:1,myMissing:22,completed:1,locked:1,
+  });
+
+  // Filtering by myRole=reviewer returns only 2 rows while preserving full roleSummary counts across pills
+  const reviewerPage=await readCampaignEnrollments(alpha,campaignId,{projection:'grades',myRole:'reviewer',limit:100});
+  assert.equal(reviewerPage.total,2);
+  assert.ok(reviewerPage.items.every(e=>e.myAssignment.includes('reviewer')));
+  assert.equal((reviewerPage as any).roleSummary.primary,42);
+  assert.equal((reviewerPage as any).roleSummary.reviewer,2);
+
+  // Filtering by myRole=reviewer + gradeStatus=myMissing returns exactly the 1 ungraded reviewer student
+  const reviewerMissing=await readCampaignEnrollments(alpha,campaignId,{projection:'grades',myRole:'reviewer',gradeStatus:'myMissing',limit:100});
+  assert.equal(reviewerMissing.total,1);
+  assert.equal(reviewerMissing.items[0].studentId,'24020001');
+
+  // Filtering by myRole=primary + gradeStatus=mySubmitted returns exactly the 21 graded advising students
+  const primarySubmitted=await readCampaignEnrollments(alpha,campaignId,{projection:'grades',myRole:'primary',gradeStatus:'mySubmitted',limit:100});
+  assert.equal(primarySubmitted.total,21);
+
+  // Co-advisor filter works and excludes them from myMissing
+  const coPage=await readCampaignEnrollments(alpha,campaignId,{projection:'student-list',myRole:'co',limit:100});
+  assert.equal(coPage.total,1);
+  assert.equal(coPage.items[0].studentId,'24020007');
+
+  // Admin in lecturer teaching view (passing lecturerId=1) gets identical roleSummary & filtering
+  const teachingView=await readCampaignEnrollments(admin,campaignId,{projection:'grades',lecturerId:'1',myRole:'reviewer',gradeStatus:'myMissing',limit:100});
+  assert.equal(teachingView.total,1);
+  assert.equal((teachingView as any).roleSummary.primary,42);
+  assert.equal((teachingView as any).roleSummary.reviewerGraded,1);
+
+  // Invalid myRole rejected cleanly
+  await assert.rejects(readCampaignEnrollments(alpha,campaignId,{projection:'student-list',myRole:'invalid'}),{code:'INVALID_ROLE_FILTER'});
+ });

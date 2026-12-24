@@ -2,7 +2,18 @@ import type { AcademicClassSummary, CampaignSummary, EnrollmentView, LecturerInf
 
 export type CampaignRecord = EnrollmentView & { classCode: string; courseCode: string };
 export type CampaignMeta = { campaign: CampaignSummary; classes: AcademicClassSummary[]; lecturers: LecturerInfo[]; quotas: any[]; stats: Record<string, number> };
-export type CampaignRecordPage = { items: CampaignRecord[]; total: number; studentCount: number; page: number; limit: number; totalPages: number;gradingSummary?:{advisorSubmitted:number;reviewerSubmitted:number;completed:number;locked:number} };
+export type RoleSummary = {
+  all: number;
+  primary: number;
+  primaryGraded: number;
+  reviewer: number;
+  reviewerGraded: number;
+  co: number;
+  myMissing: number;
+  completed: number;
+  locked: number;
+};
+export type CampaignRecordPage = { items: CampaignRecord[]; total: number; studentCount: number; page: number; limit: number; totalPages: number; gradingSummary?: { advisorSubmitted: number; reviewerSubmitted: number; completed: number; locked: number }; roleSummary?: RoleSummary };
 export type EnrollmentPanelMode = 'profile' | 'assignments' | 'reports' | 'grades' | 'all';
 export const gradeNames: Record<string, string> = { missing: 'Chưa có điểm', partial: 'Chưa đủ phần điểm', complete: 'Đã nộp điểm', locked: 'Đã khóa' };
 export const recordPages = ['students', 'assignments', 'reports', 'grades', 'registrations', 'final-internships'];
@@ -48,7 +59,7 @@ export function campaignModules(admin: boolean, student: boolean, internship: bo
     ...(admin && internship ? [{ id: 'assignments', title: 'Phân công', description: internship ? 'GVHD chính và đồng hướng dẫn' : 'GVHD, đồng hướng dẫn và GV nhận xét', icon: 'assignments' }] : []),
     ...(internship ? [{ id: 'reports', title: 'Báo cáo', description: internship ? 'Xem PDF và nhận xét báo cáo' : 'PDF, slide và video demo', icon: 'reports' },
     ] : []),
-    { id: 'grades', title: internship ? 'Bảng điểm' : 'Chấm điểm', description: internship ? 'Chấm điểm, tổng hợp kết quả' : 'Báo cáo, điểm GVHD 60% và GVNX 40%', icon: 'grades' },
+    { id: 'grades', title: 'Bảng điểm', description: internship ? 'Chấm điểm, tổng hợp kết quả' : 'Bảng điểm tổng hợp, GVHD 60% và GVNX 40%', icon: 'grades' },
     { id: 'chat', title: 'Trao đổi', description: 'Trao đổi riêng và nhóm hướng dẫn', icon: 'chat' },
     { id: 'plan', title: 'Kế hoạch', description: 'Kế hoạch triển khai học phần', icon: 'plan' },
     { id: 'guide', title: 'Hướng dẫn sử dụng', description: admin ? 'Hướng dẫn sinh viên và giảng viên' : 'Hướng dẫn giảng viên', icon: 'plan' },
@@ -66,7 +77,7 @@ export function campaignQuery(current: URLSearchParams, patch: Record<string, st
     for (const key of ['status', 'page', 'enrollmentId', 'panel', 'sort', 'dir']) next.delete(key);
     if (!['reports', 'grades'].includes(patch.tab)) next.delete('advisor');
     if (current.get('view') !== 'lecturer') next.delete('view');
-  } else if (['courseCode', 'classId', 'lecturerId', 'status', 'topicStatus', 'advisor', 'q', 'sort', 'dir'].some(key => key in patch)) next.delete('page');
+  } else if (['courseCode', 'classId', 'lecturerId', 'myRole', 'status', 'topicStatus', 'advisor', 'gradeStatus', 'submissionStatus', 'assignmentStatus', 'advisorChangeStatus', 'q', 'sort', 'dir'].some(key => key in patch)) next.delete('page');
   for (const [key, value] of Object.entries(patch)) value ? next.set(key, value) : next.delete(key);
   return next;
 }
@@ -83,7 +94,7 @@ export function campaignNavigation(modules: ReturnType<typeof campaignModules>, 
   const labels: Record<string, string> = {
     students: role === 'student' ? 'Hồ sơ' : internship ? 'Sinh viên' : 'Danh sách sinh viên',
     reports: 'Báo cáo',
-    grades: internship ? 'Bảng điểm' : 'Chấm điểm',
+    grades: 'Bảng điểm',
   };
   const primary = (wide ? available : available.slice(0, 2)).map(m => ({
     ...m,

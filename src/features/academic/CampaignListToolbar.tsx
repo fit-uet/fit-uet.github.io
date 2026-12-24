@@ -6,7 +6,7 @@ import { gradeNames, campaignSearchPlaceholder } from './campaignPresentation';
 import { useCampaignLayout, type CampaignFilter } from './CampaignLayoutContext';
 import { CampaignPopover } from './CampaignPopover';
 
-export const campaignFilterKeys = ['courseCode', 'classId', 'lecturerId', 'status', 'topicStatus', 'advisor','assignmentStatus','submissionStatus','gradeStatus','advisorChangeStatus'];
+export const campaignFilterKeys = ['courseCode', 'classId', 'lecturerId', 'myRole', 'status', 'topicStatus', 'advisor','assignmentStatus','submissionStatus','gradeStatus','advisorChangeStatus'];
 export function CampaignListToolbar() {
   const layout = useCampaignLayout()!;
   const {meta, actor, tab, legacy, query, editQuery} = layout;
@@ -20,9 +20,15 @@ export function CampaignListToolbar() {
   if(meta.campaign.group==='project')filters.push({key:'topicStatus',label:'Trạng thái đề tài',options:Object.entries(TOPIC_STATUS_NAMES).map(([value,label])=>({value,label}))});
   if(actor.role==='admin')filters.push({key:'lecturerId',label:'Giảng viên phân công',options:meta.lecturers.map(l=>({value:String(l.id),label:l.name}))});
   if(meta.campaign.group==='project'){
+    if(actor.role!=='admin'){
+      filters.push({key:'myRole',label:'Vai trò của tôi',options:[{value:'primary',label:'GVHD chính (60%)'},{value:'reviewer',label:'GV nhận xét (40%)'},{value:'co',label:'Đồng hướng dẫn'}]});
+    }
+    const gradeOptions = actor.role!=='admin'
+      ? [['myMissing','Chưa chấm phần của tôi'],['mySubmitted','Đã chấm phần của tôi'],...Object.entries(gradeNames),['advisorMissing','Thiếu điểm GVHD'],['reviewerMissing','Thiếu điểm GVNX']]
+      : [...Object.entries(gradeNames),['advisorMissing','Thiếu điểm GVHD'],['reviewerMissing','Thiếu điểm GVNX']];
     filters.push({key:'assignmentStatus',label:'Phân công',options:[{value:'missingPrimary',label:'Chưa có GVHD'},{value:'missingReviewer',label:'Chưa có GVNX'},{value:'complete',label:'Đủ GVHD/GVNX'}]},
       {key:'submissionStatus',label:'Bài nộp',options:[{value:'notSubmitted',label:'Chưa nộp đủ'},{value:'submitted',label:'Đã nộp'},{value:'needsRevision',label:'Cần nộp lại'}]},
-      {key:'gradeStatus',label:'Điểm',options:[...Object.entries(gradeNames),['advisorMissing','Thiếu điểm GVHD'],['reviewerMissing','Thiếu điểm GVNX']].map(([value,label])=>({value,label}))},
+      {key:'gradeStatus',label:'Điểm',options:gradeOptions.map(([value,label])=>({value,label}))},
       {key:'advisorChangeStatus',label:'Yêu cầu đổi GVHD',options:[{value:'pending',label:'Chờ duyệt'},{value:'approved',label:'Đã duyệt'},{value:'rejected',label:'Đã từ chối'}]});
   }else if(!legacy){
     const statuses = tab==='grades' ? Object.entries(gradeNames)

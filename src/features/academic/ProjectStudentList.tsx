@@ -6,11 +6,12 @@ import type {ProjectPatch} from '../../../server/academic/projectList';
 import {CampaignToolbarActions,useCampaignLayout} from './CampaignLayoutContext';
 import {academicApi,academicDownload} from './client';
 import {academicInput} from './form';
-import {lecturerNames,type CampaignRecord,type CampaignRecordPage} from './campaignPresentation';
+import {type CampaignRecord,type CampaignRecordPage} from './campaignPresentation';
 import {RecordBadge} from './CampaignRecords';
 import {EnrollmentDialog} from './EnrollmentDialog';
 import {useProjectNavigationGuard} from './useProjectNavigationGuard';
 import {LecturerPicker} from './LecturerPicker';
+import {HighlightedLecturerNames,LecturerRoleBadges,RoleFilterBar,lecturerRowAccentClass} from './LecturerRoleControls';
 const PdfDialog=lazy(()=>import('./ProjectPdfDialog').then(m=>({default:m.ProjectPdfDialog})));
 const AddStudent=lazy(()=>import('./ProjectStudentAdd').then(m=>({default:m.ProjectStudentAdd})));
 const Reviewer=lazy(()=>import('./ReviewerPanel').then(m=>({default:m.ReviewerPanel})));
@@ -141,7 +142,8 @@ export function ProjectStudentList({token,page,refresh,importAction}:{token:stri
   useEffect(()=>{const id=query.get('enrollmentId');if(!id)return;const panel=query.get('panel');if(panel==='reports')setPdf({id,tab:'pdf'});else if(panel==='assignments'||panel==='grades')setEditing(old=>new Set([...old,id+':'+panel]));document.getElementById('project-row-'+id)?.scrollIntoView({block:'center'});},[query.get('enrollmentId'),query.get('panel'),!!page]);
   useEffect(()=>{if(!job||job.status==='complete')return;const a=new AbortController();const timer=window.setInterval(()=>academicApi(token,`/api/campaigns/${campaign.id}/deletions/${job.jobId}`,'GET',undefined,a.signal).then(setJob).catch(e=>{if(e.name!=='AbortError')reportError(e);}),3000);return()=>{a.abort();clearInterval(timer);};},[job?.jobId,job?.status,token,campaign.id]);
   const removePreview=async()=>{setBusy(true);try{setDeletion(await academicApi(token,`/api/campaigns/${campaign.id}/deletions/preview`,'POST',{enrollmentIds:selected}));setReason('');}catch(e){reportError(e);}finally{setBusy(false);}};
-  const exportFile=(dataset:string)=>{const filters=new URLSearchParams(query);for(const k of ['tab','view','page','enrollmentId','panel'])filters.delete(k);academicDownload(token,`/api/campaigns/${campaign.id}/exports/${dataset}.xlsx?${filters}`,`danh-sach-${dataset}.xlsx`).catch(reportError);};
+  const selfLecturerId = !admin ? meta.lecturers.find(l => l.email.toLowerCase() === actor.email.toLowerCase())?.id : undefined;
+  const exportFile=(dataset:string)=>{const filters=new URLSearchParams(query);for(const k of ['tab','view','page','enrollmentId','panel'])filters.delete(k);if(query.get('view')==='lecturer')filters.set('lecturerId',String(selfLecturerId??-1));academicDownload(token,`/api/campaigns/${campaign.id}/exports/${dataset}.xlsx?${filters}`,`danh-sach-${dataset}.xlsx`).catch(reportError);};
   const approveTopicNow=async(e:CampaignRecord)=>{
     if(saving.current||approvingTopicId)return;
     setApprovingTopicId(e.id);setBusy(true);
@@ -171,7 +173,6 @@ export function ProjectStudentList({token,page,refresh,importAction}:{token:stri
     }
   };
   const start=(e:CampaignRecord,part:string)=>toggle(e.id,part);
-  const names=(e:CampaignRecord,role:string)=>lecturerNames({...e,assignments:(drafts[e.id]?.patch.assignments||e.assignments) as any},meta.lecturers,role);
   const reportError=(error:any)=>{toast.error(error?.message||'Thao tác thất bại.');};
 
   const handleReviewAdvisorChange = async (status: 'approved' | 'rejected') => {
@@ -259,6 +260,16 @@ export function ProjectStudentList({token,page,refresh,importAction}:{token:stri
       <label className="text-xs text-slate-600">Xuất XLSX <select aria-label="Xuất XLSX" className="rounded-lg border bg-white p-2 text-xs" value="" onChange={e=>{if(e.target.value)exportFile(e.target.value);}}><option value="">Chọn danh sách</option>{[['student-list','Danh sách tổng hợp'],['students','Sinh viên'],['assignments','Phân công'],['reports','Báo cáo']].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
     </CampaignToolbarActions>
     {admin&&<Suspense fallback={null}><Reviewer token={token} c={meta.classes.find(c=>c.id===query.get('classId'))||{...meta.classes[0],...campaign,code:'đang chọn'}} lecturers={meta.lecturers} quotas={meta.quotas} refresh={refresh} disabled={!!count||busy}/></Suspense>}
+    {!admin&&(
+      <RoleFilterBar
+        summary={page?.roleSummary}
+        myRole={query.get('myRole')||''}
+        gradeStatus={query.get('gradeStatus')||''}
+        disabled={busy}
+        onSelectRole={role=>editQuery({myRole:role,page:'',enrollmentId:'',panel:''})}
+        onToggleMyMissing={()=>editQuery({gradeStatus:query.get('gradeStatus')==='myMissing'?'':'myMissing',page:'',enrollmentId:'',panel:''})}
+      />
+    )}
     {job&&<div role="status" className="rounded-xl bg-amber-50 p-3 text-sm">{job.status==='complete'?'Đã xóa hoàn tất dữ liệu và tệp của lần học.':`Đã xóa khỏi danh sách và thu hồi quyền; còn ${job.pendingFiles} tệp đang xử lý.`}{job.status!=='complete'&&<Button size="sm" disabled={busy} onClick={async()=>{setBusy(true);try{setJob(await academicApi(token,`/api/campaigns/${campaign.id}/deletions/${job.jobId}/retry`,'POST'));}catch(error){reportError(error);}finally{setBusy(false);}}}>Thử lại xóa tệp</Button>}</div>}
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white"><div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="bg-slate-50 text-slate-500"><tr>{admin&&<th className="p-3"><input aria-label="Chọn sinh viên trên trang" type="checkbox" disabled={!page||busy} checked={!!page?.items.length&&page.items.every(e=>selected.includes(e.id))} onChange={event=>setSelected(event.target.checked?page!.items.map(e=>e.id):[])}/></th>}{([
       ['Sinh viên','student','asc'],
@@ -267,9 +278,9 @@ export function ProjectStudentList({token,page,refresh,importAction}:{token:stri
       ['GVHD/Đồng HD','advisor','asc'],
       ['GVNX','reviewer','asc'],
       ['Bài nộp','submission','desc'],
-    ] as const).map(([label,key,defaultDir])=><SortableTh key={label} label={label} sortKey={key} defaultDir={defaultDir} sort={sortState} onSort={handleSort} className="whitespace-nowrap p-3 font-semibold"/>)}</tr></thead><tbody className="divide-y divide-slate-100">{page?.items.map(e=>{const draft=drafts[e.id],v=e.versions.at(-1)!,topic=draft?.patch.topic;return <tr key={e.id} id={'project-row-'+e.id} className={draft?.error?'bg-rose-50':draft?'bg-amber-50/50':query.get('enrollmentId')===e.id?'bg-blue-50':''}>
+    ] as const).map(([label,key,defaultDir])=><SortableTh key={label} label={label} sortKey={key} defaultDir={defaultDir} sort={sortState} onSort={handleSort} className="whitespace-nowrap p-3 font-semibold"/>)}</tr></thead><tbody className="divide-y divide-slate-100">{page?.items.map(e=>{const draft=drafts[e.id],v=e.versions.at(-1)!,topic=draft?.patch.topic,effectiveRow={...e,assignments:(draft?.patch.assignments||e.assignments) as any};return <tr key={e.id} id={'project-row-'+e.id} className={draft?.error?'bg-rose-50':draft?'bg-amber-50/50':query.get('enrollmentId')===e.id?'bg-blue-50':''}>
       {admin&&<td className="p-3 align-top"><input aria-label={`Chọn ${e.studentId} ${e.classCode}`} type="checkbox" checked={selected.includes(e.id)} disabled={busy} onChange={event=>setSelected(old=>event.target.checked?[...old,e.id]:old.filter(id=>id!==e.id))}/></td>}
-      <td className="min-w-44 p-3 align-top"><strong>{e.name}</strong><p className="mt-1 text-slate-500">{e.studentId}</p><a className="text-slate-500 break-all" href={'mailto:'+e.email}>{e.email}</a>{!admin&&<p className="mt-1 text-[#034ea1]">{e.myAssignment.map(r=>r==='primary'?'GVHD':r==='reviewer'?'GVNX':'Đồng HD').join(', ')}</p>}{draft&&<p className="mt-2 text-amber-700">Chưa lưu</p>}{draft?.error&&!['topic','assignments','review'].some(part=>isEditing(e.id,part))&&<p role="alert" className="mt-2 text-rose-700">{draft.error}</p>}</td>
+      <td className={`min-w-44 p-3 align-top ${lecturerRowAccentClass(e.myAssignment, !admin)}`}><strong>{e.name}</strong><p className="mt-1 text-slate-500">{e.studentId}</p><a className="text-slate-500 break-all" href={'mailto:'+e.email}>{e.email}</a>{!admin&&<LecturerRoleBadges roles={e.myAssignment}/>}{draft&&<p className="mt-2 text-amber-700">Chưa lưu</p>}{draft?.error&&!['topic','assignments','review'].some(part=>isEditing(e.id,part))&&<p role="alert" className="mt-2 text-rose-700">{draft.error}</p>}</td>
       <td className="min-w-24 p-3 align-top">{e.courseCode}<p className="text-slate-500 mt-1">{e.classCode}</p></td>
       <td className="min-w-64 max-w-sm p-3 align-top space-y-2">
         {isEditing(e.id,'topic')&&e.topicPermissions?.canEdit?(
@@ -315,7 +326,7 @@ export function ProjectStudentList({token,page,refresh,importAction}:{token:stri
         {e.topicPermissions?.requiresResubmission&&<p className="text-amber-700">Cần nộp lại theo đề tài mới</p>}
         {e.topicSubmissionUntil&&<p className="text-slate-500">Nộp bổ sung đến {new Date(e.topicSubmissionUntil).toLocaleString('vi-VN')}</p>}
       </td>
-      <td className="min-w-48 p-3 align-top space-y-2">{isEditing(e.id,'assignments')&&admin?assignmentFields(e):<><p>{names(e,'primary')}</p><p className="text-slate-500">Đồng HD: {(draft?.patch.assignments||e.assignments).some(a=>a.role==='co')?names(e,'co'):'—'}</p></>}{e.advisorChangeRequest?.status==='pending'&&(
+      <td className="min-w-48 p-3 align-top space-y-2">{isEditing(e.id,'assignments')&&admin?assignmentFields(e):<><p><HighlightedLecturerNames enrollment={effectiveRow} lecturers={meta.lecturers} role="primary" selfLecturerId={selfLecturerId}/></p><p className="text-slate-500">Đồng HD: {(draft?.patch.assignments||e.assignments).some(a=>a.role==='co')?<HighlightedLecturerNames enrollment={effectiveRow} lecturers={meta.lecturers} role="co" selfLecturerId={selfLecturerId} emptyLabel="—"/>:'—'}</p></>}{e.advisorChangeRequest?.status==='pending'&&(
         <div className="pt-0.5">
           <button
             type="button"
@@ -329,7 +340,7 @@ export function ProjectStudentList({token,page,refresh,importAction}:{token:stri
           </button>
         </div>
       )}{admin&&writable&&!e.submissionLockedAt&&!e.lockedAt&&(isEditing(e.id,'assignments')?rowActions(e,'assignments'):<button type="button" className="text-[#034ea1] underline disabled:opacity-50" disabled={busy} aria-label={`Sửa phân công ${e.studentId}`} onClick={()=>start(e,'assignments')}>Sửa phân công</button>)}</td>
-      <td className="min-w-32 p-3 align-top">{names(e,'reviewer')}</td>
+      <td className="min-w-32 p-3 align-top"><HighlightedLecturerNames enrollment={effectiveRow} lecturers={meta.lecturers} role="reviewer" selfLecturerId={selfLecturerId}/></td>
       {(() => {
         const myRole = e.myAssignment.includes('primary') ? 'advisor' : e.myAssignment.includes('reviewer') ? 'reviewer' : null;
         const canGradeRow = myRole !== null;

@@ -1,26 +1,29 @@
 import {useEffect,useRef,useState} from 'react';
-import {CheckCircle2} from 'lucide-react';
+import {CheckCircle2,ClipboardCheck,Lock} from 'lucide-react';
 import {Button,FormField,SortableTh,cycleSort,toast,type SortDirection,type SortState} from '../../shared/ui';
 import type {EnrollmentView} from '../../shared/academic';
 import {academicApi,academicDownload} from './client';
 import {academicInput} from './form';
 import {CampaignToolbarActions,useCampaignLayout} from './CampaignLayoutContext';
-import {gradeNames,lecturerNames,projectVersionResult,type CampaignRecordPage} from './campaignPresentation';
+import {gradeNames,projectVersionResult,type CampaignRecordPage} from './campaignPresentation';
 import {RecordBadge} from './CampaignRecords';
+import {HighlightedLecturerNames,LecturerRoleBadges,RoleFilterBar,lecturerRowAccentClass} from './LecturerRoleControls';
 import {SubmissionBundleView} from './SubmissionBundleView';
 import {useProjectNavigationGuard} from './useProjectNavigationGuard';
 
 export function ProjectGrading({token,page,refresh}:{token:string;page:CampaignRecordPage|null;refresh:()=>Promise<void>}){
  const {meta,query,editQuery,actor}=useCampaignLayout()!;
+ const admin=actor.role==='admin';
+ const selfLecturerId=!admin?meta.lecturers.find(l=>l.email.toLowerCase()===actor.email.toLowerCase())?.id:undefined;
  const selected=query.get('enrollmentId')||'';
- const exportFile=()=>{const filters=new URLSearchParams(query);for(const k of ['tab','view','page','enrollmentId','panel'])filters.delete(k);academicDownload(token,`/api/campaigns/${meta.campaign.id}/exports/grades.xlsx?${filters}`,'bang-diem-du-an.xlsx').catch(e=>toast.error(e.message||'Xuất bảng điểm thất bại.'));};
+ const exportFile=()=>{const filters=new URLSearchParams(query);for(const k of ['tab','view','page','enrollmentId','panel'])filters.delete(k);if(query.get('view')==='lecturer')filters.set('lecturerId',String(selfLecturerId??-1));academicDownload(token,`/api/campaigns/${meta.campaign.id}/exports/grades.xlsx?${filters}`,'bang-diem-du-an.xlsx').catch(e=>toast.error(e.message||'Xuất bảng điểm thất bại.'));};
  const select=(id:string,pageNumber=page?.page||1)=>editQuery({enrollmentId:id,panel:'grades',page:String(pageNumber)});
  const move=async(direction:number)=>{
   if(!page)return;const index=page.items.findIndex(e=>e.id===selected),next=page.items[index+direction];
   if(next){select(next.id);return;}
   const target=page.page+direction;if(target<1||target>page.totalPages)return;
   const filters=new URLSearchParams(query);for(const k of ['tab','view','enrollmentId','panel'])filters.delete(k);filters.set('page',String(target));filters.set('projection','grades');
-  if(query.get('view')==='lecturer')filters.set('lecturerId',String(meta.lecturers.find(l=>l.email.toLowerCase()===actor.email.toLowerCase())?.id||-1));
+  if(query.get('view')==='lecturer')filters.set('lecturerId',String(selfLecturerId??-1));
   const rows=await academicApi<CampaignRecordPage>(token,`/api/campaigns/${meta.campaign.id}/enrollments?${filters}`,'GET',undefined,undefined,{scope:`${actor.id}:${actor.role}:${meta.campaign.id}`});
   const row=direction>0?rows.items[0]:rows.items.at(-1);if(row)select(row.id,target);
  };
@@ -28,12 +31,75 @@ export function ProjectGrading({token,page,refresh}:{token:string;page:CampaignR
  const sortKey=query.get('sort')||'';
  const sortState:SortState=sortKey?{key:sortKey,dir:query.get('dir')==='desc'?'desc':'asc'}:null;
  const handleSort=(key:string,defaultDir:SortDirection)=>{const next=cycleSort(sortState,key,defaultDir);editQuery({sort:next?.key||'',dir:next?.dir||'',page:''});};
- return <section aria-label="Chấm điểm" className="space-y-4">
+ const myRole=query.get('myRole')||'';
+ const gradeStatus=query.get('gradeStatus')||'';
+ const roleSummary=page?.roleSummary;
+ return <section aria-label="Bảng điểm" className="space-y-4">
   <CampaignToolbarActions><Button size="sm" onClick={exportFile}>Xuất bảng điểm XLSX</Button></CampaignToolbarActions>
   {selected?<ProjectGradingEditor key={`${meta.campaign.id}:${actor.role}:${selected}`} token={token} id={selected} rowRevision={page?.items.find(e=>e.id===selected)?.revision} refresh={refresh}
     previous={!!page&&(index>0||page.page>1)} next={!!page&&(index>=0&&index<page.items.length-1||page.page<page.totalPages)} move={move} close={()=>editQuery({enrollmentId:'',panel:''})}/>:<>
-   {page?.gradingSummary&&<div aria-label="Tiến độ chấm điểm" className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">{[['GVHD đã nộp',page.gradingSummary.advisorSubmitted],['GVNX đã nộp',page.gradingSummary.reviewerSubmitted],['Đủ hai phần điểm',page.gradingSummary.completed],['Đã khóa',page.gradingSummary.locked]].map(([label,value])=><div key={label} className="rounded-xl border border-slate-200 bg-white p-3"><p className="text-slate-500">{label}</p><strong className="block text-lg mt-1">{value} / {page.total}</strong></div>)}</div>}
-   <p className="text-xs text-slate-500">Chọn một sinh viên trong danh sách để xem báo cáo và nhập đánh giá (tỷ trọng: GVHD 60%, GVNX 40%).</p>
+   {!admin&&roleSummary?(
+    <div aria-label="Tiến độ chấm điểm của tôi" className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 text-xs">
+     {(() => {
+      const primaryRemaining=Math.max(0,roleSummary.primary-roleSummary.primaryGraded);
+      const reviewerRemaining=Math.max(0,roleSummary.reviewer-roleSummary.reviewerGraded);
+      const primaryActive=myRole==='primary';
+      const reviewerActive=myRole==='reviewer';
+      return <>
+       <button
+        type="button"
+        onClick={()=>editQuery({myRole:'primary',gradeStatus:primaryRemaining>0&&!(primaryActive&&gradeStatus==='myMissing')?'myMissing':'',page:'',enrollmentId:'',panel:''})}
+        className={`rounded-xl border p-3 text-left transition-all cursor-pointer ${primaryActive?'border-[#034ea1] bg-blue-50/70 ring-1 ring-blue-200':'border-slate-200 bg-white hover:border-blue-300 hover:bg-blue-50/30'}`}
+       >
+        <p className="font-semibold text-[#034ea1]">Chấm GVHD — 60%</p>
+        <strong className="mt-1 block text-lg tabular-nums text-slate-900">{roleSummary.primaryGraded} / {roleSummary.primary}</strong>
+        <p className={`mt-0.5 text-[11px] ${primaryRemaining>0?'font-medium text-amber-700':'text-emerald-700'}`}>
+         {roleSummary.primary===0?'Không có SV hướng dẫn':primaryRemaining>0?`Còn ${primaryRemaining} chưa chấm · Nhấn để lọc`:'Đã chấm đủ ✓'}
+        </p>
+       </button>
+       <button
+        type="button"
+        onClick={()=>editQuery({myRole:'reviewer',gradeStatus:reviewerRemaining>0&&!(reviewerActive&&gradeStatus==='myMissing')?'myMissing':'',page:'',enrollmentId:'',panel:''})}
+        className={`rounded-xl border p-3 text-left transition-all cursor-pointer ${reviewerActive?'border-violet-600 bg-violet-50/70 ring-1 ring-violet-200':'border-slate-200 bg-white hover:border-violet-300 hover:bg-violet-50/30'}`}
+       >
+        <p className="font-semibold text-violet-700">Chấm GVNX — 40%</p>
+        <strong className="mt-1 block text-lg tabular-nums text-slate-900">{roleSummary.reviewerGraded} / {roleSummary.reviewer}</strong>
+        <p className={`mt-0.5 text-[11px] ${reviewerRemaining>0?'font-medium text-amber-700':'text-emerald-700'}`}>
+         {roleSummary.reviewer===0?'Không có SV nhận xét':reviewerRemaining>0?`Còn ${reviewerRemaining} chưa chấm · Nhấn để lọc`:'Đã chấm đủ ✓'}
+        </p>
+       </button>
+       <button
+        type="button"
+        onClick={()=>editQuery({myRole:'',gradeStatus:gradeStatus==='complete'?'':'complete',page:'',enrollmentId:'',panel:''})}
+        className={`rounded-xl border p-3 text-left transition-all cursor-pointer ${gradeStatus==='complete'?'border-emerald-500 bg-emerald-50/60 ring-1 ring-emerald-200':'border-slate-200 bg-white hover:border-slate-300'}`}
+       >
+        <p className="text-slate-500 font-medium">Đủ hai phần điểm</p>
+        <strong className="mt-1 block text-lg tabular-nums text-slate-900">{roleSummary.completed} / {roleSummary.all}</strong>
+        <p className="mt-0.5 text-[11px] text-slate-500">Đã có tổng kết 60/40</p>
+       </button>
+       <button
+        type="button"
+        onClick={()=>editQuery({myRole:'',gradeStatus:gradeStatus==='locked'?'':'locked',page:'',enrollmentId:'',panel:''})}
+        className={`rounded-xl border p-3 text-left transition-all cursor-pointer ${gradeStatus==='locked'?'border-slate-500 bg-slate-100 ring-1 ring-slate-300':'border-slate-200 bg-white hover:border-slate-300'}`}
+       >
+        <p className="text-slate-500 font-medium">Đã khóa điểm</p>
+        <strong className="mt-1 block text-lg tabular-nums text-slate-900">{roleSummary.locked} / {roleSummary.all}</strong>
+        <p className="mt-0.5 text-[11px] text-slate-500">Khoa đã chốt điểm</p>
+       </button>
+      </>;
+     })()}
+    </div>
+   ):page?.gradingSummary?<div aria-label="Tiến độ chấm điểm" className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">{[['GVHD đã nộp',page.gradingSummary.advisorSubmitted],['GVNX đã nộp',page.gradingSummary.reviewerSubmitted],['Đủ hai phần điểm',page.gradingSummary.completed],['Đã khóa',page.gradingSummary.locked]].map(([label,value])=><div key={label} className="rounded-xl border border-slate-200 bg-white p-3"><p className="text-slate-500">{label}</p><strong className="block text-lg mt-1">{value} / {page.total}</strong></div>)}</div>:null}
+   {!admin&&(
+    <RoleFilterBar
+     summary={roleSummary}
+     myRole={myRole}
+     gradeStatus={gradeStatus}
+     onSelectRole={role=>editQuery({myRole:role,page:'',enrollmentId:'',panel:''})}
+     onToggleMyMissing={()=>editQuery({gradeStatus:gradeStatus==='myMissing'?'':'myMissing',page:'',enrollmentId:'',panel:''})}
+    />
+   )}
+   <p className="text-xs text-slate-500">Chọn sinh viên hoặc nút chấm điểm tương ứng để mở báo cáo và nhập đánh giá (tỷ trọng: GVHD 60%, GVNX 40%).</p>
    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white"><div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="bg-slate-50 text-slate-500"><tr>{([
      ['Sinh viên','student','asc'],
      ['Học phần/lớp','class','asc'],
@@ -44,11 +110,23 @@ export function ProjectGrading({token,page,refresh}:{token:string;page:CampaignR
      ['Tổng kết','finalScore','desc'],
    ] as const).map(([label,key,defaultDir])=><SortableTh key={label} label={label} sortKey={key} defaultDir={defaultDir} sort={sortState} onSort={handleSort} className="whitespace-nowrap p-3 font-semibold"/>)}</tr></thead><tbody className="divide-y divide-slate-100">{page?.items.map(e=>{
     const pair=e.evaluations?.[e.versions.at(-1)!.id]||{},v=e.versions.at(-1)!;
-    return <tr key={e.id} id={'project-grade-row-'+e.id} className="hover:bg-blue-50/30"><td className="min-w-40 p-3 align-top"><button type="button" className="font-semibold text-[#034ea1] underline text-left" onClick={()=>select(e.id)}>{e.name}</button><p className="text-slate-500 mt-1">{e.studentId}</p>{actor.role!=='admin'&&<p className="text-slate-500">{e.myAssignment.map(r=>r==='primary'?'GVHD':r==='reviewer'?'GVNX':'Đồng HD · Chỉ xem bài').join(', ')}</p>}</td>
+    const isMyPrimary=!admin&&e.myAssignment.includes('primary');
+    const isMyReviewer=!admin&&e.myAssignment.includes('reviewer');
+    const renderScoreCell=(isMine:boolean,score:number|undefined,tone:'blue'|'violet')=>{
+     if(!e.canSeeGrades)return '—';
+     if(!isMine)return <span className="tabular-nums text-slate-700">{score!=null?score.toFixed(1):'—'}</span>;
+     if(score!=null){
+      return <button type="button" onClick={()=>select(e.id)} title={e.lockedAt?'Điểm đã khóa · Nhấn để xem lại':'Bạn đã chấm · Nhấn để xem lại hoặc chỉnh sửa'} className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors cursor-pointer tabular-nums">{e.lockedAt?<Lock size={12}/>:<CheckCircle2 size={12}/>}{score.toFixed(1)}</button>;
+     }
+     return <button type="button" onClick={()=>select(e.id)} className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold transition-colors cursor-pointer ${tone==='blue'?'border-blue-200 bg-blue-50 text-[#034ea1] hover:bg-blue-100':'border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100'}`}><ClipboardCheck size={12}/>Chấm điểm</button>;
+    };
+    return <tr key={e.id} id={'project-grade-row-'+e.id} className="hover:bg-blue-50/30"><td className={`min-w-44 p-3 align-top ${lecturerRowAccentClass(e.myAssignment, !admin)}`}><button type="button" className="font-semibold text-[#034ea1] underline text-left cursor-pointer" onClick={()=>select(e.id)}>{e.name}</button><p className="text-slate-500 mt-1">{e.studentId}</p>{!admin&&<LecturerRoleBadges roles={e.myAssignment}/>}</td>
      <td className="p-3 align-top whitespace-nowrap">{e.courseCode}<p className="text-slate-500">{e.classCode}</p></td>
      <td className="p-3 align-top"><RecordBadge tone={e.topicPermissions?.requiresResubmission||e.needsRevision?'warning':v.state==='submitted'?'success':'neutral'}>{e.topicPermissions?.requiresResubmission||e.needsRevision?'Cần nộp lại':v.state==='submitted'?'Đã nộp':'Chưa nộp đủ'}</RecordBadge></td>
-     <td className="min-w-40 p-3 align-top"><p>{lecturerNames(e,meta.lecturers,'primary')}</p><p className="text-slate-500 mt-1">GVNX: {lecturerNames(e,meta.lecturers,'reviewer')}</p></td>
-     <td className="p-3 align-top">{e.canSeeGrades?(pair.advisor?.score?.toFixed(1)??'—'):'—'}</td><td className="p-3 align-top">{e.canSeeGrades?(pair.reviewer?.score?.toFixed(1)??'—'):'—'}</td><td className="p-3 align-top"><strong>{e.canSeeGrades?(e.finalScore?.toFixed(1)??'—'):'—'}</strong>{e.canSeeGrades&&<p className="text-slate-500 mt-1">{gradeNames[e.gradeStatus]}</p>}</td>
+     <td className="min-w-44 p-3 align-top"><p><HighlightedLecturerNames enrollment={e} lecturers={meta.lecturers} role="primary" selfLecturerId={selfLecturerId}/></p><p className="text-slate-500 mt-1">GVNX: <HighlightedLecturerNames enrollment={e} lecturers={meta.lecturers} role="reviewer" selfLecturerId={selfLecturerId}/></p></td>
+     <td className="p-3 align-top whitespace-nowrap">{renderScoreCell(isMyPrimary,pair.advisor?.score,'blue')}</td>
+     <td className="p-3 align-top whitespace-nowrap">{renderScoreCell(isMyReviewer,pair.reviewer?.score,'violet')}</td>
+     <td className="p-3 align-top"><strong>{e.canSeeGrades?(e.finalScore?.toFixed(1)??'—'):'—'}</strong>{e.canSeeGrades&&<p className="text-slate-500 mt-1">{gradeNames[e.gradeStatus]}</p>}</td>
     </tr>;
    })}</tbody></table></div>{!page?<p role="status" className="p-8 text-center">Đang tải bảng điểm…</p>:!page.items.length?<p className="p-8 text-center">Không có sinh viên trong bộ lọc.</p>:null}
     <div className="border-t p-3 flex flex-wrap justify-between gap-2 text-xs text-slate-500"><span>{page?`${page.total} lần học · ${page.studentCount} sinh viên`:'Đang tải…'}</span><div className="flex items-center gap-2"><Button size="sm" disabled={!page||page.page<=1} onClick={()=>editQuery({page:String(page!.page-1)})}>Trước</Button><span>{page?.page||1}/{page?.totalPages||1}</span><Button size="sm" disabled={!page||page.page>=page.totalPages} onClick={()=>editQuery({page:String(page!.page+1)})}>Sau</Button></div></div>

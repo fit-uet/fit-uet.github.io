@@ -85,6 +85,9 @@ const argsFor = (actor: AuthenticatedUser, id = '', enrollmentId = '') => [actor
 
 export async function readContext(actor: AuthenticatedUser, id = '', section = 'full', enrollmentId = '', pageQuery?:Record<string,any>,accessOnly=false) {
   const pageFilter = pageQuery ? listFilter(pageQuery) : null;
+  const roleSummaryBranch = pageQuery && ['student-list', 'grades'].includes(pageQuery.projection) && (actor.role === 'lecturer' || !!pageQuery.lecturerId)
+    ? buildRoleSummaryBranch(pageQuery)
+    : null;
   const pageOrder = pageQuery ? orderBySql(pageQuery) : 'student_id ASC, classCode ASC';
   const membershipOnly=accessOnly||!enrollmentId&&!pageQuery&&!['overview','full'].includes(section);
   const records=membershipOnly?'membership':'records';
@@ -115,14 +118,16 @@ export async function readContext(actor: AuthenticatedUser, id = '', section = '
     UNION ALL SELECT 'unmapped',json_object('value',CASE WHEN (SELECT role FROM actor)='student' AND NOT EXISTS(SELECT 1 FROM academic_enrollments WHERE json_extract(data,'$.legacy')=1 AND lower(json_extract(data,'$.email'))=(SELECT email FROM actor)) THEN 1 ELSE 0 END)
     UNION ALL SELECT 'settings',json_object('key',key,'value',value) FROM settings WHERE EXISTS(SELECT 1 FROM academic_campaigns p WHERE json_extract(p.data,'$.legacy')=1 AND ((SELECT campaignId FROM actor)='' OR p.id=(SELECT campaignId FROM actor)))
     ${pageFilter?`UNION ALL SELECT 'pageCount',json_object('total',count(*),'studentCount',count(DISTINCT student_id)${gradingSummary}) FROM records WHERE ${pageFilter.sql}
-    UNION ALL SELECT 'pageItem',j FROM (SELECT * FROM records WHERE ${pageFilter.sql} ORDER BY ${pageOrder} ${pageQuery.__all?'':'LIMIT ? OFFSET ?'})`:''}`.split(/\n\s*UNION ALL /),cte), args: [...argsFor(actor, id, enrollmentId),...(pageFilter?[...pageFilter.args,...pageFilter.args,...(pageQuery.__all?[]:[limit,(page-1)*limit])]:[])] })).rows;
+    UNION ALL SELECT 'pageItem',j FROM (SELECT * FROM records WHERE ${pageFilter.sql} ORDER BY ${pageOrder} ${pageQuery.__all?'':'LIMIT ? OFFSET ?'})`:''}
+    ${roleSummaryBranch?`UNION ALL ${roleSummaryBranch.sql}`:''}`.split(/\n\s*UNION ALL /),cte), args: [...argsFor(actor, id, enrollmentId),...(pageFilter?[...pageFilter.args,...pageFilter.args,...(pageQuery.__all?[]:[limit,(page-1)*limit])]:[]),...(roleSummaryBranch?roleSummaryBranch.args:[])] })).rows;
   const s: Snapshot = { revision: 0, campaigns: [], semesters: [], classes: [], enrollments: [], quotas: [], lecturers: [] };
-  const counts = new Map<string, any>(), classCounts = new Map<string, number>(); let unmapped = false, targetExists = false; let pageCount:{total:number;studentCount:number}|undefined;
+  const counts = new Map<string, any>(), classCounts = new Map<string, number>(); let unmapped = false, targetExists = false; let pageCount:{total:number;studentCount:number}|undefined; let roleSummary: any;
   const settings: any[] = []; const enrolledClasses = new Set<string>();
   for (const row of result) {
     const item = JSON.parse(String(row.data));
     if(row.kind==='revision')s.revision=Number(item);
     else if(row.kind==='pageCount')pageCount=item;
+    else if(row.kind==='roleSummary')roleSummary=item;
     else if(row.kind==='pageItem')s.enrollments.push(item);
     else if (row.kind === 'counts') counts.set(item.campaignId, item);
     else if (row.kind === 'classCounts') classCounts.set(item.classId, item.n);
@@ -146,7 +151,7 @@ export async function readContext(actor: AuthenticatedUser, id = '', section = '
   const campaigns = s.campaigns!.filter(p => actor.role === 'admin' || !p.pendingMigration && classes.some(c => c.campaignId === p.id)).map(p => ({ ...p, semesterName: s.semesters.find(x => x.id === p.semesterId)?.name || '', name: `${GROUP_NAMES[p.group]} · ${s.semesters.find(x => x.id === p.semesterId)?.name || ''}`, classCount: classes.filter(c => c.campaignId === p.id).length, studentCount: counts.get(p.id)?.studentCount || 0, enrollmentCount: counts.get(p.id)?.enrollmentCount || 0 }));
   if (id && !s.campaigns!.some(p => p.id === id)) fail(404, 'CAMPAIGN_NOT_FOUND', 'Không tìm thấy nhóm môn.');
   if (id && !campaigns.some(p => p.id === id)) fail(403, 'CAMPAIGN_ACCESS_DENIED', 'Bạn không có quyền vào nhóm môn này.');
-  return { s, campaigns, classes, counts, pageCount, targetExists, unmapped: unmapped && actor.legacy_internship_access === 1 };
+  return { s, campaigns, classes, counts, pageCount, roleSummary, targetExists, unmapped: unmapped && actor.legacy_internship_access === 1 };
 }
 function applyReadSettings(s: Snapshot, rows: any[]) {
   const settings = Object.fromEntries(rows.map(r => [r.key, String(r.value || '')]));
@@ -206,10 +211,48 @@ export async function readCampaignCatalog(actor: AuthenticatedUser, section = 'f
   if(!ctx.s.campaigns!.some(p=>p.legacy))cache.set(cacheKey, { data: structuredClone(result), expiresAt: metadataExpiry(ctx.s.classes),stamp:stampKey({revision:ctx.s.revision,lecturerId:lecturerFor(ctx.s,actor)?.id}) });
   return result;
 }
+function buildRoleSummaryBranch(pageQuery: Record<string, any>) {
+  const baseFilter = listFilter({ ...pageQuery, myRole: '', gradeStatus: '' });
+  const explicitId = pageQuery.lecturerId ? Number(pageQuery.lecturerId) : null;
+  const args: any[] = [];
+  const hasRole = (role: 'primary' | 'reviewer' | 'co') => {
+    if (explicitId != null) {
+      args.push(explicitId);
+      return `EXISTS(SELECT 1 FROM json_each(json_extract(j,'$.assignments')) a WHERE json_extract(a.value,'$.lecturerId')=? AND json_extract(a.value,'$.role')='${role}')`;
+    }
+    return `EXISTS(SELECT 1 FROM json_each(json_extract(j,'$.assignments')) a WHERE json_extract(a.value,'$.lecturerId')=actorLecturerId AND json_extract(a.value,'$.role')='${role}')`;
+  };
+  const sql = `SELECT 'roleSummary', json_object(
+    'all', count(*),
+    'primary', COALESCE(sum(CASE WHEN ${hasRole('primary')} THEN 1 ELSE 0 END), 0),
+    'primaryGraded', COALESCE(sum(CASE WHEN canSeeGrades=1 AND advisor IS NOT NULL AND ${hasRole('primary')} THEN 1 ELSE 0 END), 0),
+    'reviewer', COALESCE(sum(CASE WHEN ${hasRole('reviewer')} THEN 1 ELSE 0 END), 0),
+    'reviewerGraded', COALESCE(sum(CASE WHEN canSeeGrades=1 AND reviewer IS NOT NULL AND ${hasRole('reviewer')} THEN 1 ELSE 0 END), 0),
+    'co', COALESCE(sum(CASE WHEN ${hasRole('co')} THEN 1 ELSE 0 END), 0),
+    'myMissing', COALESCE(sum(CASE WHEN canSeeGrades=1 AND ((${hasRole('primary')} AND advisor IS NULL) OR (${hasRole('reviewer')} AND reviewer IS NULL)) THEN 1 ELSE 0 END), 0),
+    'completed', COALESCE(sum(CASE WHEN canSeeGrades=1 AND complete=1 THEN 1 ELSE 0 END), 0),
+    'locked', COALESCE(sum(CASE WHEN canSeeGrades=1 AND gradeStatus='locked' THEN 1 ELSE 0 END), 0)
+  ) FROM records WHERE ${baseFilter.sql}`;
+  args.push(...baseFilter.args);
+  return { sql, args };
+}
 function listFilter(query: Record<string, any>) {
   const filters=['1=1'];const args:any[]=[];
+  const explicitLecturerId = query.lecturerId ? Number(query.lecturerId) : null;
+  const pushTargetRole = (role: string) => {
+    if (explicitLecturerId != null) {
+      args.push(explicitLecturerId);
+      return `EXISTS(SELECT 1 FROM json_each(json_extract(j,'$.assignments')) a WHERE json_extract(a.value,'$.lecturerId')=? AND json_extract(a.value,'$.role')='${role}')`;
+    }
+    return `EXISTS(SELECT 1 FROM json_each(json_extract(j,'$.assignments')) a WHERE json_extract(a.value,'$.lecturerId')=actorLecturerId AND json_extract(a.value,'$.role')='${role}')`;
+  };
   for(const [name,sql] of [['classId','class_id'],['courseCode','courseCode']] as const) if(query[name]){filters.push(`${sql}=?`);args.push(String(query[name]));}
   if(query.lecturerId){filters.push(`EXISTS(SELECT 1 FROM json_each(json_extract(j,'$.assignments')) a WHERE json_extract(a.value,'$.lecturerId')=?)`);args.push(Number(query.lecturerId));}
+  if(query.myRole){
+    const role = String(query.myRole);
+    if(!['primary','reviewer','co'].includes(role))fail(422,'INVALID_ROLE_FILTER','Vai trò phân công không hợp lệ.');
+    filters.push(pushTargetRole(role));
+  }
   if(query.q){const search=searchMatch("(student_id||' '||json_extract(j,'$.name')||' '||json_extract(j,'$.topic'))",String(query.q));filters.push(search.sql);args.push(...search.args);}
   if(query.assignmentStatus){
     const has=(role:string)=>`EXISTS(SELECT 1 FROM json_each(json_extract(j,'$.assignments')) a WHERE json_extract(a.value,'$.role')='${role}')`;
@@ -221,7 +264,11 @@ function listFilter(query: Record<string, any>) {
     if(!cases[query.submissionStatus])fail(422,'INVALID_SUBMISSION_FILTER','Trạng thái bài nộp không hợp lệ.');filters.push(cases[query.submissionStatus]);
   }
   if(query.gradeStatus){
-    if(['advisorMissing','reviewerMissing'].includes(query.gradeStatus)){filters.push(`canSeeGrades=1 AND ${query.gradeStatus==='advisorMissing'?'advisor':'reviewer'} IS NULL`);}
+    if(query.gradeStatus==='myMissing'){
+      filters.push(`canSeeGrades=1 AND ((${pushTargetRole('primary')} AND advisor IS NULL) OR (${pushTargetRole('reviewer')} AND reviewer IS NULL))`);
+    } else if(query.gradeStatus==='mySubmitted'){
+      filters.push(`canSeeGrades=1 AND ((${pushTargetRole('primary')} AND advisor IS NOT NULL) OR (${pushTargetRole('reviewer')} AND reviewer IS NOT NULL))`);
+    } else if(['advisorMissing','reviewerMissing'].includes(query.gradeStatus)){filters.push(`canSeeGrades=1 AND ${query.gradeStatus==='advisorMissing'?'advisor':'reviewer'} IS NULL`);}
     else {if(!['missing','partial','complete','locked'].includes(query.gradeStatus))fail(422,'INVALID_GRADE_FILTER','Trạng thái điểm không hợp lệ.');filters.push('canSeeGrades=1 AND gradeStatus=?');args.push(query.gradeStatus);}
   }
   if(query.topicStatus){filters.push(`json_extract(j,'$.topicReview.status')=?`);args.push(String(query.topicStatus));}
@@ -300,7 +347,7 @@ export async function readCampaignEnrollments(actor: AuthenticatedUser,id:string
   }
   if(ctx.s.enrollments.some(e=>e.legacy))await hydrateLegacy(ctx.s);
   const items=ctx.s.enrollments.map(e=>{const c=getClass(ctx.s,e.classId);const view=enrollmentView(ctx.s,c,e,actor);if(projection){view.versions=view.versions.slice(-1);if(!['grades','student-list'].includes(projection)){delete view.evaluations;delete view.internshipGrade;delete view.finalScore;}else if(view.evaluations)view.evaluations={[view.versions[0].id]:view.evaluations[view.versions[0].id]||{}};view.preferences=[];view.finalInternship=null;view.advisorRequest=null;view.note='';}return {...view,classCode:c.code,courseCode:c.courseCode};});
-  const result={items,...count,page,limit,totalPages:Math.max(1,Math.ceil(count.total/limit))};
+  const result={items,...count,...(ctx.roleSummary?{roleSummary:ctx.roleSummary}:{}),page,limit,totalPages:Math.max(1,Math.ceil(count.total/limit))};
   if(cacheable&&ctx.campaigns.find(p=>p.id===id)?.group==='project'&&!ctx.s.enrollments.some(e=>e.legacy)){
     const key=keyFor(ctx.s.revision,lecturerFor(ctx.s,actor)?.id),bytes=Buffer.byteLength(JSON.stringify(result));
     const deadlines=[...ctx.s.classes.flatMap(c=>Object.entries(c.settings).filter(([k])=>k.endsWith('At')).map(([k,v])=>Date.parse(String(v))+(k.endsWith('CloseAt')?1:0))),...ctx.s.enrollments.flatMap(e=>[Date.parse(e.reopenUntil||'')+1,Date.parse(e.topicSubmissionUntil||'')+1])].filter(t=>Number.isFinite(t)&&t>now);
