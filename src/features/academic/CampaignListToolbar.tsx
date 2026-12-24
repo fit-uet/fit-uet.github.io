@@ -21,10 +21,10 @@ export function CampaignListToolbar() {
   if(actor.role==='admin')filters.push({key:'lecturerId',label:'Giảng viên phân công',options:meta.lecturers.map(l=>({value:String(l.id),label:l.name}))});
   if(meta.campaign.group==='project'){
     if(actor.role!=='admin'){
-      filters.push({key:'myRole',label:'Vai trò của tôi',options:[{value:'primary',label:'GVHD chính (60%)'},{value:'reviewer',label:'GV nhận xét (40%)'},{value:'co',label:'Đồng hướng dẫn'}]});
+      filters.push({key:'myRole',label:'Vai trò của tôi',options:[{value:'primary',label:'GVHD chính'},{value:'reviewer',label:'GV nhận xét'},{value:'co',label:'Đồng hướng dẫn'}]});
     }
     const gradeOptions = actor.role!=='admin'
-      ? [['myMissing','Chưa chấm phần của tôi'],['mySubmitted','Đã chấm phần của tôi'],...Object.entries(gradeNames),['advisorMissing','Thiếu điểm GVHD'],['reviewerMissing','Thiếu điểm GVNX']]
+      ? [['myMissing','Chưa chấm'],['mySubmitted','Đã chấm'],...Object.entries(gradeNames),['advisorMissing','Thiếu điểm GVHD'],['reviewerMissing','Thiếu điểm GVNX']]
       : [...Object.entries(gradeNames),['advisorMissing','Thiếu điểm GVHD'],['reviewerMissing','Thiếu điểm GVNX']];
     filters.push({key:'assignmentStatus',label:'Phân công',options:[{value:'missingPrimary',label:'Chưa có GVHD'},{value:'missingReviewer',label:'Chưa có GVNX'},{value:'complete',label:'Đủ GVHD/GVNX'}]},
       {key:'submissionStatus',label:'Bài nộp',options:[{value:'notSubmitted',label:'Chưa nộp đủ'},{value:'submitted',label:'Đã nộp'},{value:'needsRevision',label:'Cần nộp lại'}]},

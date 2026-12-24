@@ -1004,7 +1004,7 @@ export function EnrollmentPanel({
                 )}
 
                 <div className="p-3.5 rounded-xl bg-blue-50/50 border border-blue-100 text-xs text-blue-900 leading-relaxed font-medium">
-                  <strong className="text-blue-950">Lưu ý:</strong> Bộ bài nộp đầy đủ gồm 3 thành phần: tệp PDF báo cáo (tối đa 10 MB), đường dẫn Google Drive slide thuyết trình và video demo. Cả hai đường dẫn Google Drive bắt buộc phải mở quyền <strong>Bất kỳ ai có đường dẫn (Viewer)</strong>.
+                  Nộp đủ 3 mục: báo cáo PDF (tối đa 10 MB), link slide và video Google Drive ở chế độ <strong>Bất kỳ ai có đường dẫn (Viewer)</strong>.
                 </div>
               </section>
 
@@ -1066,7 +1066,7 @@ export function EnrollmentPanel({
                           <div className="flex items-center justify-between">
                             <div>
                               <span className="text-xs font-semibold text-emerald-900 block">Điểm tổng kết học phần</span>
-                              <span className="text-[11px] text-emerald-700">Thang điểm 10 (GVHD 60% + GVNX 40%)</span>
+                              <span className="text-[11px] text-emerald-700">Thang điểm 10</span>
                             </div>
                             <div className="flex items-baseline gap-2">
                               <span className="text-2xl font-black text-emerald-800">{e.finalScore.toFixed(1)}</span>
@@ -1085,7 +1085,7 @@ export function EnrollmentPanel({
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-emerald-200/60 text-xs">
                                 <div className="p-2.5 rounded-lg bg-white/80 border border-emerald-100 space-y-1">
                                   <div className="flex items-center justify-between">
-                                    <span className="text-slate-600">Điểm GVHD (60%):</span>
+                                    <span className="text-slate-600">Điểm GVHD:</span>
                                     <strong className="text-slate-900 text-sm">
                                       {res.pair.advisor?.score != null ? res.pair.advisor.score.toFixed(1) : '—'}
                                     </strong>
@@ -1099,7 +1099,7 @@ export function EnrollmentPanel({
 
                                 <div className="p-2.5 rounded-lg bg-white/80 border border-emerald-100 space-y-1">
                                   <div className="flex items-center justify-between">
-                                    <span className="text-slate-600">Điểm GVNX (40%):</span>
+                                    <span className="text-slate-600">Điểm GVNX:</span>
                                     <strong className="text-slate-900 text-sm">
                                       {res.pair.reviewer?.score != null ? res.pair.reviewer.score.toFixed(1) : '—'}
                                     </strong>
@@ -1388,11 +1388,11 @@ export function EnrollmentPanel({
                 {project && (
                   <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 border border-slate-100 rounded-lg p-3">
                     <div>
-                      <span className="text-slate-500 font-medium block text-[11px]">GVHD (60%)</span>
+                      <span className="text-slate-500 font-medium block text-[11px]">GVHD</span>
                       <strong className="text-base text-slate-900 block">{pair.advisor?.score ?? '—'}</strong>
                     </div>
                     <div>
-                      <span className="text-slate-500 font-medium block text-[11px]">GVNX (40%)</span>
+                      <span className="text-slate-500 font-medium block text-[11px]">GVNX</span>
                       <strong className="text-base text-slate-900 block">{pair.reviewer?.score ?? '—'}</strong>
                     </div>
                   </div>
@@ -1425,7 +1425,7 @@ export function EnrollmentPanel({
                     className="border border-slate-200 rounded-xl p-4 space-y-3 bg-slate-50/50"
                   >
                     <h5 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                      Phần chấm {project ? role === 'reviewer' ? 'GV Nhận xét (40%)' : 'GV Hướng dẫn (60%)' : 'GV hướng dẫn · Tiến độ 20%, báo cáo 20%, đơn vị 60%'}
+                      {project ? role === 'reviewer' ? 'Điểm GVNX' : 'Điểm GVHD' : 'Điểm thực tập'}
                     </h5>
                     {(project ? [['score', 'Điểm số (0–10)']] : [['progress', 'Tiến độ (20%)'], ['report', 'Báo cáo (20%)'], ['company', 'Đơn vị/GV (60%)']]).map(([key, label]) => (
                       <FormField key={key} label={label}>

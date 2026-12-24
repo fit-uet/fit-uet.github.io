@@ -221,7 +221,7 @@ export function ProjectStudentList({token,page,refresh,importAction}:{token:stri
       <div className="flex flex-wrap items-center gap-2"><Button size="sm" variant="primary" aria-label={part==='topic'?undefined:`Lưu ${label} ${e.studentId}`} title="Lưu toàn bộ thay đổi của sinh viên này" disabled={!draft||busy} onClick={()=>saveRows([e.id])}>{savingRows.includes(e.id)?'Đang lưu…':'Lưu'}</Button>
         {draft&&<Button size="sm" aria-label={`Hủy thay đổi dòng ${e.studentId}`} title="Bỏ tất cả thay đổi chưa lưu của sinh viên này" disabled={busy} onClick={()=>discardRow(e.id)}>Hủy sửa</Button>}
         {isEditing(e.id,part)&&<button type="button" className="text-[#034ea1] underline disabled:opacity-50" disabled={busy} aria-label={`Đóng ${label} ${e.studentId}`} onClick={()=>toggle(e.id,part)}>{part==='topic'?'Đóng ô đề tài':part==='assignments'?'Đóng phân công':'Đóng'}</button>}</div>
-      {draft?.error?<p role="alert" className="text-xs text-rose-700">Chưa lưu: {draft.error}</p>:draft?<p className="text-xs text-amber-700">Chưa lưu · Đóng ô vẫn giữ thay đổi.</p>:rowNotices[e.id]?<p role="status" className="text-xs text-emerald-700">{rowNotices[e.id]}</p>:null}
+      {draft?.error?<p role="alert" className="text-xs text-rose-700">Chưa lưu: {draft.error}</p>:draft?<p className="text-xs text-amber-700">Chưa lưu.</p>:rowNotices[e.id]?<p role="status" className="text-xs text-emerald-700">{rowNotices[e.id]}</p>:null}
     </div>;
   };
   const assignmentFields=(e:CampaignRecord)=>{
@@ -312,7 +312,6 @@ export function ProjectStudentList({token,page,refresh,importAction}:{token:stri
                     variant="secondary"
                     leadingIcon={<Pencil size={12}/>}
                     disabled={busy}
-                    title={e.myAssignment.includes('primary')?'Chỉnh sửa tên đề tài (lưu xong sẽ tự động duyệt)':undefined}
                     onClick={()=>start(e,'topic')}
                   >
                     Sửa đề tài

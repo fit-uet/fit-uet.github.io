@@ -114,7 +114,7 @@ function ExecutiveKpiRow({ tab, project, page, meta }: { tab: string; project: b
           <>
             <div className="bg-white border border-black/[0.06] rounded-2xl p-4.5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between">
               <div className="flex items-center justify-between text-[#64748b] text-[11px] font-bold uppercase tracking-wider mb-2">
-                <span>Chờ GVHD chấm (60%)</span>
+                <span>Chờ GVHD chấm</span>
                 <Clock size={16} className="text-amber-600" />
               </div>
               <div className="flex items-baseline gap-2">
@@ -126,7 +126,7 @@ function ExecutiveKpiRow({ tab, project, page, meta }: { tab: string; project: b
 
             <div className="bg-white border border-black/[0.06] rounded-2xl p-4.5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between">
               <div className="flex items-center justify-between text-[#64748b] text-[11px] font-bold uppercase tracking-wider mb-2">
-                <span>Chờ GVNX chấm (40%)</span>
+                <span>Chờ GVNX chấm</span>
                 <Clock size={16} className="text-indigo-600" />
               </div>
               <div className="flex items-baseline gap-2">
@@ -534,7 +534,7 @@ export function CampaignRecords({
     if (project) {
       columns.push(
         {
-          title: 'GVHD (60%)',
+          title: 'GVHD',
           sortKey: 'advisorScore',
           defaultDir: 'desc',
           render: (e: CampaignRecord) => {
@@ -553,7 +553,7 @@ export function CampaignRecords({
           }
         },
         {
-          title: 'GVNX (40%)',
+          title: 'GVNX',
           sortKey: 'reviewerScore',
           defaultDir: 'desc',
           render: (e: CampaignRecord) => {

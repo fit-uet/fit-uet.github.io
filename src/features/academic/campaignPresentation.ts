@@ -59,7 +59,7 @@ export function campaignModules(admin: boolean, student: boolean, internship: bo
     ...(admin && internship ? [{ id: 'assignments', title: 'Phân công', description: internship ? 'GVHD chính và đồng hướng dẫn' : 'GVHD, đồng hướng dẫn và GV nhận xét', icon: 'assignments' }] : []),
     ...(internship ? [{ id: 'reports', title: 'Báo cáo', description: internship ? 'Xem PDF và nhận xét báo cáo' : 'PDF, slide và video demo', icon: 'reports' },
     ] : []),
-    { id: 'grades', title: 'Bảng điểm', description: internship ? 'Chấm điểm, tổng hợp kết quả' : 'Bảng điểm tổng hợp, GVHD 60% và GVNX 40%', icon: 'grades' },
+    { id: 'grades', title: 'Bảng điểm', description: internship ? 'Chấm điểm, tổng hợp kết quả' : 'Bảng điểm và tiến độ chấm', icon: 'grades' },
     { id: 'chat', title: 'Trao đổi', description: 'Trao đổi riêng và nhóm hướng dẫn', icon: 'chat' },
     { id: 'plan', title: 'Kế hoạch', description: 'Kế hoạch triển khai học phần', icon: 'plan' },
     { id: 'guide', title: 'Hướng dẫn sử dụng', description: admin ? 'Hướng dẫn sinh viên và giảng viên' : 'Hướng dẫn giảng viên', icon: 'plan' },

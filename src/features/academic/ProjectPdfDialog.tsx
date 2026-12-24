@@ -295,7 +295,7 @@ export function ProjectPdfDialog({
             >
               {historical && (
                 <p className="shrink-0 text-xs font-medium text-amber-800 bg-amber-50 border-b border-amber-200 px-3 py-1.5">
-                  Đang xem bản cũ (chỉ dùng để tham khảo, không thể nhập điểm).
+                  Đang xem bản cũ (chỉ xem).
                 </p>
               )}
               <SubmissionBundleView token={token} enrollmentId={id} version={v} showDriveTabs initialTab={initialTab} fillHeight />
@@ -315,7 +315,7 @@ export function ProjectPdfDialog({
 
               {e.topicPermissions?.canApprove && (
                 <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2 text-xs text-amber-900">
-                  <p>Tên đề tài đang chờ GVHD chính duyệt.</p>
+                  <p>Đề tài chờ GVHD duyệt.</p>
                   <Button size="sm" variant="primary" disabled={approving || busy} onClick={approveTopic} leadingIcon={<CheckCircle2 size={14} />}>
                     {approving ? 'Đang duyệt…' : 'Duyệt đề tài ngay'}
                   </Button>
@@ -324,7 +324,7 @@ export function ProjectPdfDialog({
 
               {e.topicPermissions?.requiresResubmission && (
                 <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5 leading-relaxed">
-                  Bài nộp hiện tại thuộc tên đề tài cũ. Sinh viên cần xác nhận nộp lại bài theo đề tài mới trước khi giảng viên chấm điểm lớn hơn 0.
+                  Bài nộp thuộc đề tài cũ; cần nộp lại theo đề tài mới trước khi chấm điểm &gt; 0.
                 </p>
               )}
 
@@ -333,25 +333,25 @@ export function ProjectPdfDialog({
                   <div className="space-y-2">
                     <div className="grid grid-cols-2 gap-2.5 rounded-lg bg-slate-50 border border-slate-100 px-3 py-2 text-xs">
                       <div>
-                        <span className="text-slate-500 block">GVHD — 60%</span>
+                        <span className="text-slate-500 block">GVHD</span>
                         <strong className="text-base text-slate-900 mt-0.5 block">
                           {shown.pair.advisor?.score?.toFixed(1) ?? '—'}
                         </strong>
                       </div>
                       <div>
-                        <span className="text-slate-500 block">GVNX — 40%</span>
+                        <span className="text-slate-500 block">GVNX</span>
                         <strong className="text-base text-slate-900 mt-0.5 block">
                           {shown.pair.reviewer?.score?.toFixed(1) ?? '—'}
                         </strong>
                       </div>
                     </div>
                     <p className="text-xs text-slate-600">
-                      Tổng kết: <strong className="text-slate-900">{shown.total?.toFixed(1) ?? 'Chưa đủ điểm'}</strong> · {historical ? 'Lịch sử đánh giá · Chỉ xem' : gradeNames[e.gradeStatus]}
+                      Tổng kết: <strong className="text-slate-900">{shown.total?.toFixed(1) ?? 'Chưa đủ điểm'}</strong> · {historical ? 'Bản cũ' : gradeNames[e.gradeStatus]}
                     </p>
                   </div>
                 ) : (
-                  <p className="text-xs text-slate-500 leading-relaxed">
-                    Giảng viên đồng hướng dẫn chỉ có quyền xem bài nộp, không xem hoặc nhập điểm đánh giá.
+                  <p className="text-xs text-slate-500">
+                    Vai trò Đồng HD chỉ xem bài nộp.
                   </p>
                 )}
 
@@ -364,15 +364,15 @@ export function ProjectPdfDialog({
                     }}
                   >
                     <h3 className="text-sm font-bold text-slate-900">
-                      Chấm điểm ({role === 'advisor' ? 'GVHD — 60%' : 'GVNX — 40%'})
+                      {role === 'advisor' ? 'Điểm GVHD' : 'Điểm GVNX'}
                     </h3>
-                    {!inWindow && <p className="text-xs text-amber-800">Chưa đến hoặc đã hết hạn chấm điểm.</p>}
+                    {!inWindow && <p className="text-xs text-amber-800">Ngoài thời hạn chấm điểm.</p>}
                     {e.lockedAt && <p className="text-xs text-amber-800">Điểm đã khóa.</p>}
                     {!e.topicPermissions?.canGradeSubmitted && (
                       <p className="text-xs text-amber-800 leading-relaxed">
                         {c?.settings.allowSubmitWithoutTopicApproval
-                          ? 'Sinh viên chưa có bộ bài nộp hợp lệ theo đề tài hiện tại. Trong trường hợp này, giảng viên chỉ có thể nhập điểm 0 kèm lý do cụ thể.'
-                          : 'Sinh viên chưa có bộ bài nộp hợp lệ theo đề tài đã được duyệt. Trong trường hợp này, giảng viên chỉ có thể nhập điểm 0 kèm lý do cụ thể.'}
+                          ? 'Chưa có bài nộp hợp lệ (chỉ nhập được điểm 0 kèm lý do).'
+                          : 'Chưa có bài nộp theo đề tài đã duyệt (chỉ nhập được điểm 0 kèm lý do).'}
                       </p>
                     )}
                     <fieldset disabled={!canGrade || busy || approving || loading || moving} className="space-y-3">
@@ -397,7 +397,7 @@ export function ProjectPdfDialog({
                           required={score !== '' && Number(score) === 0}
                           value={historical ? shown.pair[role]?.comment ?? '' : comment}
                           onChange={ev => setComment(ev.target.value)}
-                          placeholder="Nhập nhận xét chuyên môn về báo cáo, slide và sản phẩm..."
+                          placeholder="Nhận xét..."
                         />
                       </FormField>
                     </fieldset>
@@ -421,10 +421,6 @@ export function ProjectPdfDialog({
                       </Button>
                     </div>
                   </form>
-                ) : actor?.role === 'admin' ? (
-                  <p className="text-xs text-slate-500 leading-relaxed pt-2 border-t border-slate-100">
-                    Quản trị viên chỉ theo dõi kết quả đánh giá; điểm số do giảng viên được phân công trực tiếp nhập theo đúng vai trò.
-                  </p>
                 ) : null}
               </div>
             </section>

@@ -13,7 +13,7 @@ export function LecturerRoleBadges({ roles }: { roles: AssignmentRole[] }) {
               key={role}
               className="inline-flex items-center rounded-md border border-[#034ea1]/20 bg-[#e8f1fb] px-1.5 py-0.5 text-[11px] font-semibold text-[#034ea1]"
             >
-              GVHD · 60%
+              GVHD
             </span>
           );
         }
@@ -23,7 +23,7 @@ export function LecturerRoleBadges({ roles }: { roles: AssignmentRole[] }) {
               key={role}
               className="inline-flex items-center rounded-md border border-slate-300 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-700"
             >
-              GVNX · 40%
+              GVNX
             </span>
           );
         }
@@ -90,8 +90,8 @@ export function RoleFilterBar({
   const myMissingActive = gradeStatus === 'myMissing';
   const tabs: { key: string; label: string; count?: number }[] = [
     { key: '', label: 'Tất cả', count: summary?.all },
-    { key: 'primary', label: 'Hướng dẫn · 60%', count: summary?.primary },
-    { key: 'reviewer', label: 'Nhận xét · 40%', count: summary?.reviewer },
+    { key: 'primary', label: 'Hướng dẫn', count: summary?.primary },
+    { key: 'reviewer', label: 'Nhận xét', count: summary?.reviewer },
     ...(showCo ? [{ key: 'co', label: 'Đồng HD', count: summary?.co }] : []),
   ];
 
@@ -152,7 +152,7 @@ export function RoleFilterBar({
         ) : (
           <Filter size={13} className={myMissingActive ? 'text-[#034ea1]' : 'text-slate-400'} aria-hidden="true" />
         )}
-        <span>Chưa chấm phần của tôi</span>
+        <span>Chưa chấm</span>
         {missingCount != null && (
           <span
             className={`rounded-full px-1.5 py-0.25 text-[11px] font-semibold tabular-nums ${

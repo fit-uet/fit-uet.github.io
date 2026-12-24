@@ -29,7 +29,7 @@ export function ReviewerPanel({ token, c, lecturers, quotas, refresh, disabled =
   return <>
     <CampaignToolbarActions><Button id={triggerId} aria-label="Phân công GV nhận xét" variant="primary" leadingIcon={<UserCheck size={14} />} disabled={disabled || busy || c.status !== 'active'} onClick={start}>Phân công GVNX</Button></CampaignToolbarActions>
     {visible && <EnrollmentDialog title="Phân công GV nhận xét" close={close} returnFocus={()=>document.getElementById(triggerId)}><section className="space-y-4">
-    <p className="text-sm text-slate-600 leading-relaxed">Hệ thống tối ưu phân công để <strong>số bài nhận xét xấp xỉ số sinh viên hướng dẫn</strong> (tính cả hướng dẫn chính và đồng hướng dẫn), đồng thời ưu tiên tối đa giảng viên cùng bộ môn trong ngưỡng tải cân bằng và luân chuyển sang bộ môn khác khi cần. Các phân công đã có được giữ nguyên; vui lòng rà soát rồi bấm <strong>Xác nhận phân công</strong>.</p>
+    <p className="text-sm text-slate-600 leading-relaxed">Tự động phân công GVNX cân bằng theo số sinh viên hướng dẫn và ưu tiên cùng bộ môn; các phân công đã có được giữ nguyên.</p>
     <div className="flex flex-wrap gap-3 items-end"><FormField label="Phạm vi"><select className={academicInput} disabled={busy} value={scope} onChange={e => { setScope(e.target.value); setPreview(null); setOverrides({}); setDirty(false); }}><option value="semester">Tất cả lớp trong nhóm môn</option><option value="class">Chỉ lớp {c.code}</option></select></FormField><Button disabled={disabled || busy || c.status !== 'active'} onClick={()=>inspect()}>{busy ? 'Đang xử lý…' : dirty ? 'Kiểm tra lại phương án' : 'Xem trước phân công'}</Button></div>
     {preview && <>
       {preview.stats && (

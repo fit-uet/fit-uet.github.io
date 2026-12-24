@@ -39,7 +39,7 @@ export function CampaignDashboard({ data, navigate, token, reload }: Props) {
       : route(path === '/admin/notifications' ? '/system/notifications' : path === '/admin/settings' ? '/system/settings' : path),
     actions: <button onClick={reload} className="bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 px-3.5 py-1.5 rounded-xl text-xs font-semibold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"><RefreshCw size={14} />Tải lại</button>,
     context: <div className="flex flex-wrap gap-3 items-center text-xs text-slate-500">
-      <span className={`rounded-full border px-2 py-1 ${p.status==='active'?'border-emerald-200 bg-emerald-50 text-emerald-700':'border-slate-200 bg-slate-50'}`}>{p.status === 'active' ? 'Đang hoạt động' : p.status === 'archived' ? 'Lưu trữ · Chỉ xem' : 'Nháp'}</span>
+      <span className={`rounded-full border px-2 py-1 ${p.status==='active'?'border-emerald-200 bg-emerald-50 text-emerald-700':'border-slate-200 bg-slate-50'}`}>{p.status === 'active' ? 'Đang hoạt động' : p.status === 'archived' ? 'Đã lưu trữ' : 'Nháp'}</span>
       <span>{p.classCount} lớp · {p.studentCount} sinh viên · {p.enrollmentCount} lần học</span>
     </div>,
     extraModules,

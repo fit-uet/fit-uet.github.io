@@ -29,13 +29,12 @@ export function ProjectStudentAdd({token,close,onAdded}:{token:string;close:()=>
    <FormField label="MSSV" required><input autoFocus className={academicInput} aria-label="MSSV" inputMode="numeric" pattern="[0-9]{8}" maxLength={8} required value={studentId} onChange={e=>{setStudentId(e.target.value.trim());setName('');setDob('');setClassName('');}}/></FormField>
    <p className="text-xs text-slate-500">Email VNU: {/^\d{8}$/.test(studentId)?`${studentId}@vnu.edu.vn`:'Nhập đủ 8 chữ số MSSV'}</p>
    {loading&&<p role="status">Đang tra cứu sinh viên…</p>}
-   {ready&&<><p className="text-sm text-[#034ea1]">{lookup.found?'Sinh viên đã có tài khoản trên hệ thống; thông tin tài khoản hiện có sẽ được giữ nguyên.':'Sinh viên chưa có tài khoản; hệ thống sẽ đồng thời tạo tài khoản và thêm vào lớp học phần.'}</p>
+   {ready&&<><p className="text-sm text-[#034ea1]">{lookup.found?'Đã có tài khoản trên hệ thống.':'Chưa có tài khoản — hệ thống sẽ tự tạo mới.'}</p>
     <FormField label="Họ tên" required><input className={academicInput} aria-label="Họ tên" required maxLength={200} readOnly={lookup.found} value={name} onChange={e=>setName(e.target.value)}/></FormField>
     <div className="grid gap-3 sm:grid-cols-2"><FormField label="Ngày sinh"><input className={academicInput} aria-label="Ngày sinh" type={lookup.found?'text':'date'} readOnly={lookup.found} value={dob} onChange={e=>setDob(e.target.value)}/></FormField><FormField label="Lớp khóa học"><input className={academicInput} aria-label="Lớp khóa học" maxLength={200} readOnly={lookup.found} value={className} onChange={e=>setClassName(e.target.value)}/></FormField></div>
    </>}
    <FormField label="Lớp học phần" required><select className={academicInput} aria-label="Lớp học phần thêm sinh viên" required value={classId} onChange={e=>setClassId(e.target.value)}><option value="">Chọn lớp</option>{meta.classes.map(c=><option key={c.id} value={c.id}>{c.code}</option>)}</select></FormField>
-   {duplicate&&<p role="alert" className="text-sm text-rose-700">Sinh viên đã có trong lớp này. Chọn lớp khác nếu đăng ký học phần khác.</p>}
-   <p className="text-xs text-slate-500">Hồ sơ mới tạo sẽ chưa có đề tài, giảng viên phụ trách hoặc bài nộp. Khoa có thể phân công giảng viên sau khi hoàn tất thêm sinh viên.</p>
+   {duplicate&&<p role="alert" className="text-sm text-rose-700">Sinh viên đã có trong lớp này.</p>}
   </fieldset>
   {error&&<p role="alert" className="text-sm text-rose-700">{error}</p>}
   <div className="flex justify-end gap-2"><Button disabled={busy} onClick={close}>Hủy</Button><Button type="submit" variant="primary" disabled={busy||!ready||!!duplicate}>{busy?'Đang thêm…':'Thêm sinh viên'}</Button></div>

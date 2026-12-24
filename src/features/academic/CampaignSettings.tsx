@@ -155,7 +155,7 @@ export function CampaignSettingsPanel({ token, c, run, busy }: { token: string; 
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Mặc định tắt: sinh viên phải được GVHD chính duyệt tên đề tài trước khi nộp bài. Khi bật, sinh viên chỉ cần khai báo tên đề tài là có thể nộp bài ngay và giảng viên vẫn chấm điểm bình thường.
+                  Sinh viên chỉ cần khai báo tên đề tài để nộp bài ngay mà không cần chờ GVHD duyệt trước.
                 </p>
               </div>
               <label className="relative inline-flex items-center cursor-pointer shrink-0">
@@ -187,7 +187,7 @@ export function CampaignSettingsPanel({ token, c, run, busy }: { token: string; 
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 leading-relaxed">
-                Mặc định tắt: sinh viên chỉ theo dõi tiến độ và nhận xét, không xem điểm số trên hệ thống. Khi bật, sinh viên sẽ xem được điểm số và nhận xét chi tiết.
+                Cho phép sinh viên xem điểm số và nhận xét chi tiết trên hệ thống.
               </p>
             </div>
             <label className="relative inline-flex items-center cursor-pointer shrink-0">
@@ -204,7 +204,7 @@ export function CampaignSettingsPanel({ token, c, run, busy }: { token: string; 
 
           <label className="flex items-center gap-2.5 text-xs text-slate-700 cursor-pointer">
             <input type="checkbox" name="notifyOnCompletion" defaultChecked={c.settings.notifyOnCompletion} className="rounded border-slate-300 text-[#034ea1] focus:ring-[#034ea1]" />
-            <span>Thông báo sinh viên khi hoàn tất đánh giá (không chứa điểm số)</span>
+            <span>Thông báo sinh viên khi hoàn tất đánh giá</span>
           </label>
 
           <div className="pt-2">
@@ -218,7 +218,6 @@ export function CampaignSettingsPanel({ token, c, run, busy }: { token: string; 
       <section aria-label="Các trang biên tập nội dung" className="border-t border-slate-200/90 pt-5 space-y-3">
         <div>
           <h4 className="text-sm font-bold text-slate-900">Nội dung hướng dẫn & quy định</h4>
-          <p className="text-xs text-slate-500 mt-0.5">Mỗi nội dung được chỉnh sửa và xem trước tại trang riêng.</p>
         </div>
         <div className="flex flex-wrap gap-2.5">
           {[

@@ -52,13 +52,13 @@ export function ProjectGrading({token,page,refresh}:{token:string;page:CampaignR
         onClick={()=>editQuery({myRole:'primary',gradeStatus:primaryRemaining>0&&!(primaryActive&&gradeStatus==='myMissing')?'myMissing':'',page:'',enrollmentId:'',panel:''})}
         className={cardClass(primaryActive)}
        >
-        <p className={`font-medium ${primaryActive?'text-[#034ea1]':'text-slate-500'}`}>Chấm GVHD — 60%</p>
+        <p className={`font-medium ${primaryActive?'text-[#034ea1]':'text-slate-500'}`}>Hướng dẫn</p>
         <p className="mt-1.5 flex items-baseline gap-1 tabular-nums">
          <strong className="text-xl font-bold text-slate-900">{roleSummary.primaryGraded}</strong>
          <span className="text-xs font-medium text-slate-400">/ {roleSummary.primary}</span>
         </p>
         <p className={`mt-1 text-[11px] ${roleSummary.primary>0&&primaryRemaining===0?'font-medium text-emerald-700':'text-slate-500'}`}>
-         {roleSummary.primary===0?'Không có SV hướng dẫn':primaryRemaining>0?`Còn ${primaryRemaining} chưa chấm`:'Đã hoàn tất'}
+         {roleSummary.primary===0?'—':primaryRemaining>0?`Còn ${primaryRemaining} chưa chấm`:'Đã hoàn tất'}
         </p>
        </button>
        <button
@@ -66,13 +66,13 @@ export function ProjectGrading({token,page,refresh}:{token:string;page:CampaignR
         onClick={()=>editQuery({myRole:'reviewer',gradeStatus:reviewerRemaining>0&&!(reviewerActive&&gradeStatus==='myMissing')?'myMissing':'',page:'',enrollmentId:'',panel:''})}
         className={cardClass(reviewerActive)}
        >
-        <p className={`font-medium ${reviewerActive?'text-[#034ea1]':'text-slate-500'}`}>Chấm GVNX — 40%</p>
+        <p className={`font-medium ${reviewerActive?'text-[#034ea1]':'text-slate-500'}`}>Nhận xét</p>
         <p className="mt-1.5 flex items-baseline gap-1 tabular-nums">
          <strong className="text-xl font-bold text-slate-900">{roleSummary.reviewerGraded}</strong>
          <span className="text-xs font-medium text-slate-400">/ {roleSummary.reviewer}</span>
         </p>
         <p className={`mt-1 text-[11px] ${roleSummary.reviewer>0&&reviewerRemaining===0?'font-medium text-emerald-700':'text-slate-500'}`}>
-         {roleSummary.reviewer===0?'Không có SV nhận xét':reviewerRemaining>0?`Còn ${reviewerRemaining} chưa chấm`:'Đã hoàn tất'}
+         {roleSummary.reviewer===0?'—':reviewerRemaining>0?`Còn ${reviewerRemaining} chưa chấm`:'Đã hoàn tất'}
         </p>
        </button>
        <button
@@ -85,19 +85,17 @@ export function ProjectGrading({token,page,refresh}:{token:string;page:CampaignR
          <strong className="text-xl font-bold text-slate-900">{roleSummary.completed}</strong>
          <span className="text-xs font-medium text-slate-400">/ {roleSummary.all}</span>
         </p>
-        <p className="mt-1 text-[11px] text-slate-500">Đã có điểm tổng kết</p>
        </button>
        <button
         type="button"
         onClick={()=>editQuery({myRole:'',gradeStatus:gradeStatus==='locked'?'':'locked',page:'',enrollmentId:'',panel:''})}
         className={cardClass(gradeStatus==='locked')}
        >
-        <p className={`font-medium ${gradeStatus==='locked'?'text-[#034ea1]':'text-slate-500'}`}>Đã khóa điểm</p>
+        <p className={`font-medium ${gradeStatus==='locked'?'text-[#034ea1]':'text-slate-500'}`}>Đã khóa</p>
         <p className="mt-1.5 flex items-baseline gap-1 tabular-nums">
          <strong className="text-xl font-bold text-slate-900">{roleSummary.locked}</strong>
          <span className="text-xs font-medium text-slate-400">/ {roleSummary.all}</span>
         </p>
-        <p className="mt-1 text-[11px] text-slate-500">Khoa đã chốt điểm</p>
        </button>
       </>;
      })()}
@@ -112,14 +110,13 @@ export function ProjectGrading({token,page,refresh}:{token:string;page:CampaignR
      onToggleMyMissing={()=>editQuery({gradeStatus:gradeStatus==='myMissing'?'':'myMissing',page:'',enrollmentId:'',panel:''})}
     />
    )}
-   <p className="text-xs text-slate-500">Chọn sinh viên hoặc nút chấm điểm tương ứng để mở báo cáo và nhập đánh giá (tỷ trọng: GVHD 60%, GVNX 40%).</p>
    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white"><div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="bg-slate-50 text-slate-500"><tr>{([
      ['Sinh viên','student','asc'],
      ['Học phần/lớp','class','asc'],
      ['Bài nộp','submission','desc'],
      ['GVHD / GVNX','advisor','asc'],
-     ['Điểm GVHD — 60%','advisorScore','desc'],
-     ['Điểm GVNX — 40%','reviewerScore','desc'],
+     ['Điểm GVHD','advisorScore','desc'],
+     ['Điểm GVNX','reviewerScore','desc'],
      ['Tổng kết','finalScore','desc'],
    ] as const).map(([label,key,defaultDir])=><SortableTh key={label} label={label} sortKey={key} defaultDir={defaultDir} sort={sortState} onSort={handleSort} className="whitespace-nowrap p-3 font-semibold"/>)}</tr></thead><tbody className="divide-y divide-slate-100">{page?.items.map(e=>{
     const pair=e.evaluations?.[e.versions.at(-1)!.id]||{},v=e.versions.at(-1)!;
@@ -223,7 +220,7 @@ function ProjectGradingEditor({token,id,rowRevision,refresh,previous,next,move,c
 
    <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_330px] xl:grid-cols-[minmax(0,1fr)_350px] items-start">
     <section aria-label="Báo cáo để chấm" className={`${mobile==='report'?'flex':'hidden lg:flex'} flex-col min-w-0 rounded-xl border border-slate-200 bg-white overflow-hidden h-[76dvh] min-h-[500px] lg:h-[calc(100dvh-148px)] lg:min-h-[620px]`}>
-     {v.id!==current!.id&&<p className="shrink-0 text-xs font-medium text-amber-800 bg-amber-50 border-b border-amber-200 px-3 py-1.5">Đang xem bản cũ (chỉ dùng để tham khảo, không thể nhập điểm).</p>}
+     {v.id!==current!.id&&<p className="shrink-0 text-xs font-medium text-amber-800 bg-amber-50 border-b border-amber-200 px-3 py-1.5">Đang xem bản cũ (chỉ xem).</p>}
      {(mobile==='report'||desktop)&&<SubmissionBundleView token={token} enrollmentId={e.id} version={v} showDriveTabs fillHeight/>}
     </section>
     <section aria-label="Đánh giá" className={`${mobile==='grade'?'':'hidden lg:block'} min-w-0 space-y-3 lg:sticky lg:top-4`}>
@@ -231,18 +228,18 @@ function ProjectGradingEditor({token,id,rowRevision,refresh,previous,next,move,c
       <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Đề tài</p>
       <p className="text-xs sm:text-[13px] font-medium text-slate-800 leading-snug">{v.title||e.topic||'Chưa khai đề tài'}</p>
      </div>
-     {e.topicPermissions?.canApprove&&<div className="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2 text-xs text-amber-900"><p>Tên đề tài đang chờ GVHD chính duyệt.</p><Button size="sm" variant="primary" disabled={approving||busy} onClick={approveTopic} leadingIcon={<CheckCircle2 size={14}/>}>{approving?'Đang duyệt…':'Duyệt đề tài ngay'}</Button></div>}
-     {e.topicPermissions?.requiresResubmission&&<p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5 leading-relaxed">Bài nộp hiện tại thuộc tên đề tài cũ. Sinh viên cần xác nhận nộp lại bài theo đề tài mới trước khi giảng viên chấm điểm lớn hơn 0.</p>}
+     {e.topicPermissions?.canApprove&&<div className="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2 text-xs text-amber-900"><p>Đề tài chờ GVHD duyệt.</p><Button size="sm" variant="primary" disabled={approving||busy} onClick={approveTopic} leadingIcon={<CheckCircle2 size={14}/>}>{approving?'Đang duyệt…':'Duyệt đề tài ngay'}</Button></div>}
+     {e.topicPermissions?.requiresResubmission&&<p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5 leading-relaxed">Bài nộp thuộc đề tài cũ; cần nộp lại theo đề tài mới trước khi chấm điểm &gt; 0.</p>}
      <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-3.5">
-      {e.canSeeGrades?<div className="space-y-2"><div className="grid grid-cols-2 gap-2.5 rounded-lg bg-slate-50 border border-slate-100 px-3 py-2 text-xs"><p className="text-slate-500">GVHD — 60%<strong className="block text-base text-slate-900 mt-0.5">{shown.pair.advisor?.score?.toFixed(1)??'—'}</strong></p><p className="text-slate-500">GVNX — 40%<strong className="block text-base text-slate-900 mt-0.5">{shown.pair.reviewer?.score?.toFixed(1)??'—'}</strong></p></div><p className="text-xs text-slate-600">Tổng kết: <strong className="text-slate-900">{shown.total?.toFixed(1)??'Chưa đủ điểm'}</strong> · {historical?'Lịch sử đánh giá · Chỉ xem':gradeNames[e.gradeStatus]}</p></div>:<p className="text-xs text-slate-500 leading-relaxed">Giảng viên đồng hướng dẫn chỉ có quyền xem bài nộp, không xem hoặc nhập điểm đánh giá.</p>}
+      {e.canSeeGrades?<div className="space-y-2"><div className="grid grid-cols-2 gap-2.5 rounded-lg bg-slate-50 border border-slate-100 px-3 py-2 text-xs"><p className="text-slate-500">GVHD<strong className="block text-base text-slate-900 mt-0.5">{shown.pair.advisor?.score?.toFixed(1)??'—'}</strong></p><p className="text-slate-500">GVNX<strong className="block text-base text-slate-900 mt-0.5">{shown.pair.reviewer?.score?.toFixed(1)??'—'}</strong></p></div><p className="text-xs text-slate-600">Tổng kết: <strong className="text-slate-900">{shown.total?.toFixed(1)??'Chưa đủ điểm'}</strong> · {historical?'Bản cũ':gradeNames[e.gradeStatus]}</p></div>:<p className="text-xs text-slate-500">Vai trò Đồng HD chỉ xem bài nộp.</p>}
       {role?<form className="space-y-3 pt-3 border-t border-slate-100" onSubmit={ev=>{ev.preventDefault();save();}}>
-       <h3 className="text-sm font-bold text-slate-900">Phần {role==='advisor'?'GVHD — 60%':'GVNX — 40%'}</h3>
-       {!inWindow&&<p className="text-xs text-amber-800">Chưa đến hoặc đã hết hạn chấm điểm.</p>}{e.lockedAt&&<p className="text-xs text-amber-800">Điểm đã khóa.</p>}
-       {!e.topicPermissions?.canGradeSubmitted&&<p className="text-xs text-amber-800 leading-relaxed">{c.settings.allowSubmitWithoutTopicApproval?'Sinh viên chưa có bộ bài nộp hợp lệ theo đề tài hiện tại. Trong trường hợp này, giảng viên chỉ có thể nhập điểm 0 kèm lý do cụ thể.':'Sinh viên chưa có bộ bài nộp hợp lệ theo đề tài đã được duyệt. Trong trường hợp này, giảng viên chỉ có thể nhập điểm 0 kèm lý do cụ thể.'}</p>}
-       <fieldset disabled={!canGrade||busy||approving||loading||stale} className="space-y-3"><FormField label="Điểm (0–10)" required><input aria-label={`Điểm ${role==='advisor'?'GVHD':'GVNX'}`} className={academicInput} type="number" min="0" max={e.topicPermissions?.canGradeSubmitted?10:0} step="any" required value={historical?shown.pair[role]?.score??'':score} onChange={ev=>setScore(ev.target.value)}/></FormField><FormField label="Nhận xét / lý do"><textarea aria-label="Nhận xét chấm điểm" rows={5} className={academicInput} required={score!==''&&Number(score)===0} value={historical?shown.pair[role]?.comment??'':comment} onChange={ev=>setComment(ev.target.value)} placeholder="Nhập nhận xét chuyên môn về báo cáo, slide và sản phẩm..."/></FormField></fieldset>
+       <h3 className="text-sm font-bold text-slate-900">{role==='advisor'?'Điểm GVHD':'Điểm GVNX'}</h3>
+       {!inWindow&&<p className="text-xs text-amber-800">Ngoài thời hạn chấm điểm.</p>}{e.lockedAt&&<p className="text-xs text-amber-800">Điểm đã khóa.</p>}
+       {!e.topicPermissions?.canGradeSubmitted&&<p className="text-xs text-amber-800 leading-relaxed">{c.settings.allowSubmitWithoutTopicApproval?'Chưa có bài nộp hợp lệ (chỉ nhập được điểm 0 kèm lý do).':'Chưa có bài nộp theo đề tài đã duyệt (chỉ nhập được điểm 0 kèm lý do).'}</p>}
+       <fieldset disabled={!canGrade||busy||approving||loading||stale} className="space-y-3"><FormField label="Điểm (0–10)" required><input aria-label={`Điểm ${role==='advisor'?'GVHD':'GVNX'}`} className={academicInput} type="number" min="0" max={e.topicPermissions?.canGradeSubmitted?10:0} step="any" required value={historical?shown.pair[role]?.score??'':score} onChange={ev=>setScore(ev.target.value)}/></FormField><FormField label="Nhận xét / lý do"><textarea aria-label="Nhận xét chấm điểm" rows={5} className={academicInput} required={score!==''&&Number(score)===0} value={historical?shown.pair[role]?.comment??'':comment} onChange={ev=>setComment(ev.target.value)} placeholder="Nhận xét..."/></FormField></fieldset>
        <div className="flex flex-wrap gap-2"><Button type="submit" variant="primary" disabled={!canGrade||!dirty||busy||approving||loading||stale}>{busy?'Đang lưu…':'Lưu điểm'}</Button><Button disabled={!canGrade||!next||busy||approving||loading||stale} onClick={async()=>{if(await save())proceed(()=>move(1).catch(e=>toast.error(e.message||'Không chuyển được hồ sơ.')));}}>Lưu & tiếp theo</Button><Button disabled={!dirty||busy} onClick={discard}>Hủy thay đổi</Button></div>
-      </form>:actor.role==='admin'?<p className="text-xs text-slate-500 leading-relaxed pt-2 border-t border-slate-100">Quản trị viên chỉ theo dõi kết quả đánh giá; điểm số do giảng viên được phân công trực tiếp nhập theo đúng vai trò.</p>:null}
-      {actor.role==='admin'&&writable&&<details className="pt-2 border-t border-slate-100"><summary className="cursor-pointer text-xs font-semibold text-[#034ea1]">Khóa điểm / Mở lại bài</summary><fieldset disabled={busy||dirty} className="space-y-3 mt-3"><form className="space-y-2" onSubmit={ev=>{ev.preventDefault();const f=new FormData(ev.currentTarget);run(async()=>{await academicApi(token,`/api/admin/enrollments/${e.id}/grade-lock`,'PUT',{expectedRevision:e.revision,locked:!e.lockedAt,reason:f.get('reason')});},e.lockedAt?'Đã mở khóa điểm.':'Đã khóa điểm.');}}><input required aria-label="Lý do khóa hoặc mở khóa" name="reason" placeholder="Lý do khóa / mở khóa điểm" className={academicInput}/><Button type="submit" size="sm">{e.lockedAt?'Mở khóa điểm':'Khóa điểm'}</Button></form><form className="space-y-2 border-t pt-3" onSubmit={ev=>{ev.preventDefault();const f=new FormData(ev.currentTarget);run(async()=>{await academicApi(token,`/api/admin/enrollments/${e.id}/submission/reopen`,'POST',{expectedRevision:e.revision,submissionUntil:new Date(String(f.get('until'))).toISOString(),reason:f.get('reason')});},'Đã mở lại bài nộp cho sinh viên.');}}><p className="text-xs text-amber-800">Thao tác mở lại sẽ tạo một phiên bản bài nộp mới và yêu cầu cả GVHD lẫn GVNX đánh giá lại.</p><FormField label="Hạn nộp lại"><input required name="until" aria-label="Hạn nộp lại" type="datetime-local" className={academicInput}/></FormField><input required name="reason" aria-label="Lý do mở lại bài" placeholder="Lý do mở lại" className={academicInput}/><Button type="submit" size="sm" disabled={!!e.lockedAt}>Mở lại bài</Button></form></fieldset>{dirty&&<p className="text-xs text-amber-700">Lưu hoặc hủy điểm đang sửa trước khi thao tác.</p>}</details>}
+      </form>:null}
+      {actor.role==='admin'&&writable&&<details className="pt-2 border-t border-slate-100"><summary className="cursor-pointer text-xs font-semibold text-[#034ea1]">Khóa điểm / Mở lại bài</summary><fieldset disabled={busy||dirty} className="space-y-3 mt-3"><form className="space-y-2" onSubmit={ev=>{ev.preventDefault();const f=new FormData(ev.currentTarget);run(async()=>{await academicApi(token,`/api/admin/enrollments/${e.id}/grade-lock`,'PUT',{expectedRevision:e.revision,locked:!e.lockedAt,reason:f.get('reason')});},e.lockedAt?'Đã mở khóa điểm.':'Đã khóa điểm.');}}><input required aria-label="Lý do khóa hoặc mở khóa" name="reason" placeholder="Lý do khóa / mở khóa điểm" className={academicInput}/><Button type="submit" size="sm">{e.lockedAt?'Mở khóa điểm':'Khóa điểm'}</Button></form><form className="space-y-2 border-t pt-3" onSubmit={ev=>{ev.preventDefault();const f=new FormData(ev.currentTarget);run(async()=>{await academicApi(token,`/api/admin/enrollments/${e.id}/submission/reopen`,'POST',{expectedRevision:e.revision,submissionUntil:new Date(String(f.get('until'))).toISOString(),reason:f.get('reason')});},'Đã mở lại bài nộp cho sinh viên.');}}><p className="text-xs text-amber-800">Mở lại sẽ tạo phiên bản mới; GVHD và GVNX cần chấm lại.</p><FormField label="Hạn nộp lại"><input required name="until" aria-label="Hạn nộp lại" type="datetime-local" className={academicInput}/></FormField><input required name="reason" aria-label="Lý do mở lại bài" placeholder="Lý do mở lại" className={academicInput}/><Button type="submit" size="sm" disabled={!!e.lockedAt}>Mở lại bài</Button></form></fieldset>{dirty&&<p className="text-xs text-amber-700">Lưu hoặc hủy thay đổi trước khi thao tác.</p>}</details>}
      </div>
     </section>
    </div>
