@@ -4,10 +4,10 @@ import type { AuthenticatedUser } from '../types';
 import type { AcademicClass, CourseEnrollment, EnrollmentView, AssignmentRole, ClassStatus, Term } from '../../src/shared/academic';
 import { COURSE_CATALOG, campaignKey } from '../../src/shared/academic';
 import {
-  allocateReviewers, course, currentVersion, emptyVersion, getClass, getEnrollment,
+  allocateReviewers, buildReviewerSummary, course, currentVersion, emptyVersion, getClass, getEnrollment,
   hasGrade, inWindow, lecturerFor, mayRead, newClass, newEnrollment, newSemester,
   normalized, now, requireAdmin, requireRead, requireRevision, requireWindow,
-  requireWritable, reviewerPool, score, text, totalScore, validateAssignments, validateSettings,
+  requireWritable, reviewerLoad, reviewerPool, score, text, totalScore, validateAssignments, validateSettings,
 } from './domain';
 import { commit, fail, readPreview, savePreview, snapshot, type AcademicEvent, type Snapshot } from './store';
 import { newCampaign } from './campaigns';
@@ -182,13 +182,30 @@ export async function reviewerPreview(actor: AuthenticatedUser, semesterId: stri
   }
   // Validate the entire edited plan cumulatively, including loads from earlier rows.
   const candidate = structuredClone(s); const changed: CourseEnrollment[] = [];
-  for (const row of rows.filter(r => r.lecturerId != null)) {
+  const runningLoad = new Map(reviewerPool(s, semesterId).map(l => [l.id, reviewerLoad(s, semesterId, l.id)]));
+  for (const row of rows) {
+    if (row.lecturerId == null) { row.loadBefore = 0; row.loadAfter = 0; continue; }
     const e = getEnrollment(candidate, row.enrollmentId); const c = getClass(candidate, e.classId);
     e.assignments = validateAssignments(candidate, c, e, [...e.assignments, { lecturerId: row.lecturerId!, role: 'reviewer' }]);
     candidate.enrollments[candidate.enrollments.findIndex(x => x.id === e.id)] = e; changed.push(e);
+    const before = runningLoad.get(row.lecturerId) ?? 0;
+    runningLoad.set(row.lecturerId, before + 1);
+    row.loadBefore = before;
+    row.loadAfter = before + 1;
   }
+  const { summary, stats } = buildReviewerSummary(s, semesterId, rows);
   const preview = await savePreview(actor.id, 'reviewers', s, { semesterId, rows, enrollments: changed });
-  return { ...preview, rows: rows.map(row => { const e = s.enrollments.find(e => e.id === row.enrollmentId)!; return { ...row, studentId: e.studentId, studentName: e.name, classCode: getClass(s, e.classId).code }; }), candidates: reviewerPool(s, semesterId), revision: s.revision };
+  return {
+    ...preview,
+    rows: rows.map(row => {
+      const e = s.enrollments.find(e => e.id === row.enrollmentId)!;
+      return { ...row, studentId: e.studentId, studentName: e.name, classCode: getClass(s, e.classId).code };
+    }),
+    candidates: reviewerPool(s, semesterId),
+    summary,
+    stats,
+    revision: s.revision,
+  };
 }
 export async function applyReviewers(actor: AuthenticatedUser, id: string) {
   requireAdmin(actor); const p = await readPreview(actor.id, id, 'reviewers'); if (p.result) return p.result;

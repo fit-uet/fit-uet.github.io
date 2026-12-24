@@ -248,7 +248,7 @@ test('admin creates semester/classes and previews balanced reviewers', async ({ 
     const target = classes.find(c => c.courseCode === 'INT3132'); await page.goto(`/#/classes/${target.id}`);
     await feature(page, 'assignments'); const trigger=page.getByRole('button',{name:'Phân công GV nhận xét',exact:true});await expect(trigger).toBeVisible();expect(calls).toEqual([]);
     const auth={Authorization:`Bearer ${token}`};const reviewers=async()=>{const r=await context.request.get(`${previewOrigin}/api/campaigns/${target.campaignId}/enrollments`,{headers:auth});return(await r.json()).items.flatMap(e=>e.assignments.filter(a=>a.role==='reviewer')).length;};
-    const before=await reviewers();await trigger.click();await expect(page.getByText('Cùng bộ môn').first()).toBeVisible();expect(calls).toHaveLength(1);expect(await reviewers()).toBe(before);
+    const before=await reviewers();await trigger.click();await expect(page.getByText('Cùng bộ môn').first()).toBeVisible();await expect(page.getByText('Đối soát cân bằng theo giảng viên',{exact:false})).toBeVisible();expect(calls).toHaveLength(1);expect(await reviewers()).toBe(before);
     await page.screenshot({animations:'disabled',path:`${screenshots}/manual-reviewer-preview-desktop.png`,fullPage:true});
     await page.setViewportSize({width:390,height:844});expect((await page.getByRole('dialog',{name:'Phân công GV nhận xét'}).boundingBox())!.width).toBeLessThanOrEqual(390);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({animations:'disabled',path:`${screenshots}/manual-reviewer-preview-mobile.png`,fullPage:true});await page.setViewportSize({width:1440,height:1000});
     await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);expect(await reviewers()).toBe(before);await expect(trigger).toBeFocused();
@@ -909,8 +909,8 @@ test('student Drive sharing check hard-blocks private links and lecturers previe
 
   // Lecturer opens the unified split grading modal from the student list and grades inline beside the preview.
   await lecSession.page.setViewportSize({width:1440,height:900});
-  await lecSession.page.goto(`/#/campaigns/${c.campaignId}?tab=students&classId=${c.id}`);
-  const lecRow=lecSession.page.getByRole('row').filter({hasText:'24020001'});
+  await lecSession.page.goto(`/#/campaigns/${c.campaignId}?tab=students`);
+  const lecRow=lecSession.page.getByRole('row').filter({hasText:'24020001'}).filter({hasText:'INT3131'});
   await expect(lecRow.getByRole('button',{name:'Xem PDF',exact:true})).toHaveCount(0);
   await expect(lecRow.getByRole('button',{name:'Xem Slide',exact:true})).toHaveCount(0);
   await expect(lecRow.getByRole('button',{name:'Xem Video',exact:true})).toHaveCount(0);
@@ -939,10 +939,10 @@ test('student Drive sharing check hard-blocks private links and lecturers previe
   await expect(prevBtn).toBeDisabled();
   await expect(nextBtn).toBeEnabled();
   await nextBtn.click();
-  await expect(modal.getByText('24020001',{exact:true})).toHaveCount(0);
+  await expect(modal.getByText('INT3132 1',{exact:true})).toBeVisible();
   await expect(prevBtn).toBeEnabled();
   await prevBtn.click();
-  await expect(modal.getByText('24020001',{exact:true})).toHaveCount(1);
+  await expect(modal.getByText('INT3131 1',{exact:true})).toBeVisible();
   await lecSession.page.keyboard.press('Escape');
   await expect(modal).toHaveCount(0);
   await expect(lecRow.getByRole('button',{name:'Đã chấm · 9.1',exact:true})).toBeVisible();

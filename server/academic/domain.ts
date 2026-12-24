@@ -155,20 +155,5 @@ export function reviewerLoad(s: Snapshot, semesterId: string, lecturerId: number
   const classIds = new Set(s.classes.filter(c => c.semesterId === semesterId && course(c).group === 'project').map(c => c.id));
   return s.enrollments.filter(e => e.id !== exceptId && classIds.has(e.classId) && e.status !== 'withdrawn' && e.assignments.some(a => a.role === 'reviewer' && a.lecturerId === lecturerId)).length;
 }
-export function allocateReviewers(s: Snapshot, semesterId: string, classIds?: string[]) {
-  const pool = reviewerPool(s, semesterId);
-  const targets = s.enrollments.filter(e => e.status !== 'withdrawn' && !e.assignments.some(a => a.role === 'reviewer') && s.classes.some(c => c.id === e.classId && c.semesterId === semesterId && c.status === 'active' && course(c).group === 'project' && (!classIds?.length || classIds.includes(c.id))));
-  const load = new Map(pool.map(l => [l.id, reviewerLoad(s, semesterId, l.id)]));
-  const eligible = (e: CourseEnrollment) => pool.filter(l => !e.assignments.some(a => a.lecturerId === l.id) && (s.quotas.find(q => q.semesterId === semesterId && q.lecturerId === l.id)?.maxReviews ?? Infinity) > load.get(l.id)!);
-  targets.sort((a, b) => eligible(a).length - eligible(b).length || a.id.localeCompare(b.id));
-  return targets.map(e => {
-    const primary = s.lecturers.find(l => e.assignments.some(a => a.role === 'primary' && a.lecturerId === l.id));
-    if (!primary) return { enrollmentId: e.id, lecturerId: null, reason: 'missing_primary', loadBefore: 0, loadAfter: 0 };
-    const all = eligible(e);
-    const same = normalized(primary.work_unit) ? all.filter(l => normalized(l.work_unit) === normalized(primary.work_unit)) : [];
-    const selected = (same.length ? same : all).sort((a, b) => load.get(a.id)! - load.get(b.id)! || a.id - b.id)[0];
-    if (!selected) return { enrollmentId: e.id, lecturerId: null, reason: pool.some(l => !e.assignments.some(a => a.lecturerId === l.id)) ? 'quota_exhausted' : 'no_eligible_reviewer', loadBefore: 0, loadAfter: 0 };
-    const before = load.get(selected.id)!; load.set(selected.id, before + 1);
-    return { enrollmentId: e.id, lecturerId: selected.id, reason: same.length ? 'same_work_unit' : normalized(primary.work_unit) ? 'cross_work_unit' : 'missing_work_unit', loadBefore: before, loadAfter: before + 1 };
-  });
-}
+export { allocateReviewers, advisorCounts, buildReviewerSummary, computeFairTargets } from './reviewerAllocator';
+export type { LecturerFairnessSummary, ReviewerAllocationRow, ReviewerPreviewStats } from './reviewerAllocator';
