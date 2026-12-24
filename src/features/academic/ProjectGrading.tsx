@@ -7,7 +7,7 @@ import {academicInput} from './form';
 import {CampaignToolbarActions,useCampaignLayout} from './CampaignLayoutContext';
 import {gradeNames,projectVersionResult,type CampaignRecordPage} from './campaignPresentation';
 import {RecordBadge} from './CampaignRecords';
-import {HighlightedLecturerNames,LecturerRoleBadges,RoleFilterBar,lecturerRowAccentClass} from './LecturerRoleControls';
+import {HighlightedLecturerNames,LecturerRoleBadges,RoleFilterBar} from './LecturerRoleControls';
 import {SubmissionBundleView} from './SubmissionBundleView';
 import {useProjectNavigationGuard} from './useProjectNavigationGuard';
 
@@ -45,46 +45,59 @@ export function ProjectGrading({token,page,refresh}:{token:string;page:CampaignR
       const reviewerRemaining=Math.max(0,roleSummary.reviewer-roleSummary.reviewerGraded);
       const primaryActive=myRole==='primary';
       const reviewerActive=myRole==='reviewer';
+      const cardClass=(active:boolean)=>`rounded-xl border p-3.5 text-left transition-all cursor-pointer ${active?'border-[#034ea1]/45 bg-[#f0f7ff] ring-1 ring-[#034ea1]/15':'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/50'}`;
       return <>
        <button
         type="button"
         onClick={()=>editQuery({myRole:'primary',gradeStatus:primaryRemaining>0&&!(primaryActive&&gradeStatus==='myMissing')?'myMissing':'',page:'',enrollmentId:'',panel:''})}
-        className={`rounded-xl border p-3 text-left transition-all cursor-pointer ${primaryActive?'border-[#034ea1] bg-blue-50/70 ring-1 ring-blue-200':'border-slate-200 bg-white hover:border-blue-300 hover:bg-blue-50/30'}`}
+        className={cardClass(primaryActive)}
        >
-        <p className="font-semibold text-[#034ea1]">Chấm GVHD — 60%</p>
-        <strong className="mt-1 block text-lg tabular-nums text-slate-900">{roleSummary.primaryGraded} / {roleSummary.primary}</strong>
-        <p className={`mt-0.5 text-[11px] ${primaryRemaining>0?'font-medium text-amber-700':'text-emerald-700'}`}>
-         {roleSummary.primary===0?'Không có SV hướng dẫn':primaryRemaining>0?`Còn ${primaryRemaining} chưa chấm · Nhấn để lọc`:'Đã chấm đủ ✓'}
+        <p className={`font-medium ${primaryActive?'text-[#034ea1]':'text-slate-500'}`}>Chấm GVHD — 60%</p>
+        <p className="mt-1.5 flex items-baseline gap-1 tabular-nums">
+         <strong className="text-xl font-bold text-slate-900">{roleSummary.primaryGraded}</strong>
+         <span className="text-xs font-medium text-slate-400">/ {roleSummary.primary}</span>
+        </p>
+        <p className={`mt-1 text-[11px] ${roleSummary.primary>0&&primaryRemaining===0?'font-medium text-emerald-700':'text-slate-500'}`}>
+         {roleSummary.primary===0?'Không có SV hướng dẫn':primaryRemaining>0?`Còn ${primaryRemaining} chưa chấm`:'Đã hoàn tất'}
         </p>
        </button>
        <button
         type="button"
         onClick={()=>editQuery({myRole:'reviewer',gradeStatus:reviewerRemaining>0&&!(reviewerActive&&gradeStatus==='myMissing')?'myMissing':'',page:'',enrollmentId:'',panel:''})}
-        className={`rounded-xl border p-3 text-left transition-all cursor-pointer ${reviewerActive?'border-violet-600 bg-violet-50/70 ring-1 ring-violet-200':'border-slate-200 bg-white hover:border-violet-300 hover:bg-violet-50/30'}`}
+        className={cardClass(reviewerActive)}
        >
-        <p className="font-semibold text-violet-700">Chấm GVNX — 40%</p>
-        <strong className="mt-1 block text-lg tabular-nums text-slate-900">{roleSummary.reviewerGraded} / {roleSummary.reviewer}</strong>
-        <p className={`mt-0.5 text-[11px] ${reviewerRemaining>0?'font-medium text-amber-700':'text-emerald-700'}`}>
-         {roleSummary.reviewer===0?'Không có SV nhận xét':reviewerRemaining>0?`Còn ${reviewerRemaining} chưa chấm · Nhấn để lọc`:'Đã chấm đủ ✓'}
+        <p className={`font-medium ${reviewerActive?'text-[#034ea1]':'text-slate-500'}`}>Chấm GVNX — 40%</p>
+        <p className="mt-1.5 flex items-baseline gap-1 tabular-nums">
+         <strong className="text-xl font-bold text-slate-900">{roleSummary.reviewerGraded}</strong>
+         <span className="text-xs font-medium text-slate-400">/ {roleSummary.reviewer}</span>
+        </p>
+        <p className={`mt-1 text-[11px] ${roleSummary.reviewer>0&&reviewerRemaining===0?'font-medium text-emerald-700':'text-slate-500'}`}>
+         {roleSummary.reviewer===0?'Không có SV nhận xét':reviewerRemaining>0?`Còn ${reviewerRemaining} chưa chấm`:'Đã hoàn tất'}
         </p>
        </button>
        <button
         type="button"
         onClick={()=>editQuery({myRole:'',gradeStatus:gradeStatus==='complete'?'':'complete',page:'',enrollmentId:'',panel:''})}
-        className={`rounded-xl border p-3 text-left transition-all cursor-pointer ${gradeStatus==='complete'?'border-emerald-500 bg-emerald-50/60 ring-1 ring-emerald-200':'border-slate-200 bg-white hover:border-slate-300'}`}
+        className={cardClass(gradeStatus==='complete')}
        >
-        <p className="text-slate-500 font-medium">Đủ hai phần điểm</p>
-        <strong className="mt-1 block text-lg tabular-nums text-slate-900">{roleSummary.completed} / {roleSummary.all}</strong>
-        <p className="mt-0.5 text-[11px] text-slate-500">Đã có tổng kết 60/40</p>
+        <p className={`font-medium ${gradeStatus==='complete'?'text-[#034ea1]':'text-slate-500'}`}>Đủ hai phần điểm</p>
+        <p className="mt-1.5 flex items-baseline gap-1 tabular-nums">
+         <strong className="text-xl font-bold text-slate-900">{roleSummary.completed}</strong>
+         <span className="text-xs font-medium text-slate-400">/ {roleSummary.all}</span>
+        </p>
+        <p className="mt-1 text-[11px] text-slate-500">Đã có điểm tổng kết</p>
        </button>
        <button
         type="button"
         onClick={()=>editQuery({myRole:'',gradeStatus:gradeStatus==='locked'?'':'locked',page:'',enrollmentId:'',panel:''})}
-        className={`rounded-xl border p-3 text-left transition-all cursor-pointer ${gradeStatus==='locked'?'border-slate-500 bg-slate-100 ring-1 ring-slate-300':'border-slate-200 bg-white hover:border-slate-300'}`}
+        className={cardClass(gradeStatus==='locked')}
        >
-        <p className="text-slate-500 font-medium">Đã khóa điểm</p>
-        <strong className="mt-1 block text-lg tabular-nums text-slate-900">{roleSummary.locked} / {roleSummary.all}</strong>
-        <p className="mt-0.5 text-[11px] text-slate-500">Khoa đã chốt điểm</p>
+        <p className={`font-medium ${gradeStatus==='locked'?'text-[#034ea1]':'text-slate-500'}`}>Đã khóa điểm</p>
+        <p className="mt-1.5 flex items-baseline gap-1 tabular-nums">
+         <strong className="text-xl font-bold text-slate-900">{roleSummary.locked}</strong>
+         <span className="text-xs font-medium text-slate-400">/ {roleSummary.all}</span>
+        </p>
+        <p className="mt-1 text-[11px] text-slate-500">Khoa đã chốt điểm</p>
        </button>
       </>;
      })()}
@@ -112,20 +125,20 @@ export function ProjectGrading({token,page,refresh}:{token:string;page:CampaignR
     const pair=e.evaluations?.[e.versions.at(-1)!.id]||{},v=e.versions.at(-1)!;
     const isMyPrimary=!admin&&e.myAssignment.includes('primary');
     const isMyReviewer=!admin&&e.myAssignment.includes('reviewer');
-    const renderScoreCell=(isMine:boolean,score:number|undefined,tone:'blue'|'violet')=>{
+    const renderScoreCell=(isMine:boolean,score:number|undefined)=>{
      if(!e.canSeeGrades)return '—';
      if(!isMine)return <span className="tabular-nums text-slate-700">{score!=null?score.toFixed(1):'—'}</span>;
      if(score!=null){
-      return <button type="button" onClick={()=>select(e.id)} title={e.lockedAt?'Điểm đã khóa · Nhấn để xem lại':'Bạn đã chấm · Nhấn để xem lại hoặc chỉnh sửa'} className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors cursor-pointer tabular-nums">{e.lockedAt?<Lock size={12}/>:<CheckCircle2 size={12}/>}{score.toFixed(1)}</button>;
+      return <Button size="sm" variant="tinted-success" leadingIcon={e.lockedAt?<Lock size={12}/>:<CheckCircle2 size={12}/>} title={e.lockedAt?'Điểm đã khóa · Nhấn để xem lại':'Bạn đã chấm · Nhấn để xem lại hoặc chỉnh sửa'} onClick={()=>select(e.id)}>{score.toFixed(1)}</Button>;
      }
-     return <button type="button" onClick={()=>select(e.id)} className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold transition-colors cursor-pointer ${tone==='blue'?'border-blue-200 bg-blue-50 text-[#034ea1] hover:bg-blue-100':'border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100'}`}><ClipboardCheck size={12}/>Chấm điểm</button>;
+     return <Button size="sm" variant="tinted" leadingIcon={<ClipboardCheck size={12}/>} onClick={()=>select(e.id)}>Chấm điểm</Button>;
     };
-    return <tr key={e.id} id={'project-grade-row-'+e.id} className="hover:bg-blue-50/30"><td className={`min-w-44 p-3 align-top ${lecturerRowAccentClass(e.myAssignment, !admin)}`}><button type="button" className="font-semibold text-[#034ea1] underline text-left cursor-pointer" onClick={()=>select(e.id)}>{e.name}</button><p className="text-slate-500 mt-1">{e.studentId}</p>{!admin&&<LecturerRoleBadges roles={e.myAssignment}/>}</td>
+    return <tr key={e.id} id={'project-grade-row-'+e.id} className="hover:bg-blue-50/30"><td className="min-w-44 p-3 align-top"><button type="button" className="font-semibold text-[#034ea1] underline text-left cursor-pointer" onClick={()=>select(e.id)}>{e.name}</button><p className="text-slate-500 mt-1">{e.studentId}</p>{!admin&&<LecturerRoleBadges roles={e.myAssignment}/>}</td>
      <td className="p-3 align-top whitespace-nowrap">{e.courseCode}<p className="text-slate-500">{e.classCode}</p></td>
      <td className="p-3 align-top"><RecordBadge tone={e.topicPermissions?.requiresResubmission||e.needsRevision?'warning':v.state==='submitted'?'success':'neutral'}>{e.topicPermissions?.requiresResubmission||e.needsRevision?'Cần nộp lại':v.state==='submitted'?'Đã nộp':'Chưa nộp đủ'}</RecordBadge></td>
      <td className="min-w-44 p-3 align-top"><p><HighlightedLecturerNames enrollment={e} lecturers={meta.lecturers} role="primary" selfLecturerId={selfLecturerId}/></p><p className="text-slate-500 mt-1">GVNX: <HighlightedLecturerNames enrollment={e} lecturers={meta.lecturers} role="reviewer" selfLecturerId={selfLecturerId}/></p></td>
-     <td className="p-3 align-top whitespace-nowrap">{renderScoreCell(isMyPrimary,pair.advisor?.score,'blue')}</td>
-     <td className="p-3 align-top whitespace-nowrap">{renderScoreCell(isMyReviewer,pair.reviewer?.score,'violet')}</td>
+     <td className="p-3 align-top whitespace-nowrap">{renderScoreCell(isMyPrimary,pair.advisor?.score)}</td>
+     <td className="p-3 align-top whitespace-nowrap">{renderScoreCell(isMyReviewer,pair.reviewer?.score)}</td>
      <td className="p-3 align-top"><strong>{e.canSeeGrades?(e.finalScore?.toFixed(1)??'—'):'—'}</strong>{e.canSeeGrades&&<p className="text-slate-500 mt-1">{gradeNames[e.gradeStatus]}</p>}</td>
     </tr>;
    })}</tbody></table></div>{!page?<p role="status" className="p-8 text-center">Đang tải bảng điểm…</p>:!page.items.length?<p className="p-8 text-center">Không có sinh viên trong bộ lọc.</p>:null}

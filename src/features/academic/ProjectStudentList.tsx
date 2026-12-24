@@ -11,7 +11,7 @@ import {RecordBadge} from './CampaignRecords';
 import {EnrollmentDialog} from './EnrollmentDialog';
 import {useProjectNavigationGuard} from './useProjectNavigationGuard';
 import {LecturerPicker} from './LecturerPicker';
-import {HighlightedLecturerNames,LecturerRoleBadges,RoleFilterBar,lecturerRowAccentClass} from './LecturerRoleControls';
+import {HighlightedLecturerNames,LecturerRoleBadges,RoleFilterBar} from './LecturerRoleControls';
 const PdfDialog=lazy(()=>import('./ProjectPdfDialog').then(m=>({default:m.ProjectPdfDialog})));
 const AddStudent=lazy(()=>import('./ProjectStudentAdd').then(m=>({default:m.ProjectStudentAdd})));
 const Reviewer=lazy(()=>import('./ReviewerPanel').then(m=>({default:m.ReviewerPanel})));
@@ -280,7 +280,7 @@ export function ProjectStudentList({token,page,refresh,importAction}:{token:stri
       ['Bài nộp','submission','desc'],
     ] as const).map(([label,key,defaultDir])=><SortableTh key={label} label={label} sortKey={key} defaultDir={defaultDir} sort={sortState} onSort={handleSort} className="whitespace-nowrap p-3 font-semibold"/>)}</tr></thead><tbody className="divide-y divide-slate-100">{page?.items.map(e=>{const draft=drafts[e.id],v=e.versions.at(-1)!,topic=draft?.patch.topic,effectiveRow={...e,assignments:(draft?.patch.assignments||e.assignments) as any};return <tr key={e.id} id={'project-row-'+e.id} className={draft?.error?'bg-rose-50':draft?'bg-amber-50/50':query.get('enrollmentId')===e.id?'bg-blue-50':''}>
       {admin&&<td className="p-3 align-top"><input aria-label={`Chọn ${e.studentId} ${e.classCode}`} type="checkbox" checked={selected.includes(e.id)} disabled={busy} onChange={event=>setSelected(old=>event.target.checked?[...old,e.id]:old.filter(id=>id!==e.id))}/></td>}
-      <td className={`min-w-44 p-3 align-top ${lecturerRowAccentClass(e.myAssignment, !admin)}`}><strong>{e.name}</strong><p className="mt-1 text-slate-500">{e.studentId}</p><a className="text-slate-500 break-all" href={'mailto:'+e.email}>{e.email}</a>{!admin&&<LecturerRoleBadges roles={e.myAssignment}/>}{draft&&<p className="mt-2 text-amber-700">Chưa lưu</p>}{draft?.error&&!['topic','assignments','review'].some(part=>isEditing(e.id,part))&&<p role="alert" className="mt-2 text-rose-700">{draft.error}</p>}</td>
+      <td className="min-w-44 p-3 align-top"><strong>{e.name}</strong><p className="mt-1 text-slate-500">{e.studentId}</p><a className="text-slate-500 break-all" href={'mailto:'+e.email}>{e.email}</a>{!admin&&<LecturerRoleBadges roles={e.myAssignment}/>}{draft&&<p className="mt-2 text-amber-700">Chưa lưu</p>}{draft?.error&&!['topic','assignments','review'].some(part=>isEditing(e.id,part))&&<p role="alert" className="mt-2 text-rose-700">{draft.error}</p>}</td>
       <td className="min-w-24 p-3 align-top">{e.courseCode}<p className="text-slate-500 mt-1">{e.classCode}</p></td>
       <td className="min-w-64 max-w-sm p-3 align-top space-y-2">
         {isEditing(e.id,'topic')&&e.topicPermissions?.canEdit?(
