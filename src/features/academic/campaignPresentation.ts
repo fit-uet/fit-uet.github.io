@@ -18,7 +18,7 @@ export type EnrollmentPanelMode = 'profile' | 'assignments' | 'reports' | 'grade
 export const gradeNames: Record<string, string> = { missing: 'Chưa có điểm', partial: 'Chưa đủ phần điểm', complete: 'Đã nộp điểm', locked: 'Đã khóa' };
 export const recordPages = ['students', 'assignments', 'reports', 'grades', 'registrations', 'final-internships'];
 export const campaignSearchPlaceholder = (group: CampaignSummary['group'], legacy = false) =>
-  group === 'internship' && legacy ? 'Tìm MSSV, họ tên, nơi thực tập…' : 'Tìm MSSV, họ tên, đề tài…';
+  group === 'internship' && legacy ? 'Tìm MSSV, họ tên, nơi thực tập…' : 'Tìm MSSV, họ tên, đề tài, giảng viên…';
 export function projectVersionResult(e:EnrollmentView,versionId:string):{pair:Partial<Record<'advisor'|'reviewer',CourseEvaluation>>;total:number|null}{
   if(!e.canSeeGrades)return {pair:{},total:null};
   const pair=e.evaluations?.[versionId]||{};

@@ -773,9 +773,9 @@ test('project search, filters and guide navigation keep project wording for Khoa
   try{
    await page.goto(`/#/campaigns/${campaign}?tab=students`);
    await expect(page.getByRole('heading',{name:'Danh sách sinh viên',exact:true})).toBeVisible();
-   await expect(page.getByLabel('Tìm sinh viên',{exact:true})).toHaveAttribute('placeholder','Tìm MSSV, họ tên, đề tài…');await page.screenshot({path:`${screenshots}/business-${role}-desktop.png`,fullPage:true});
+   await expect(page.getByLabel('Tìm sinh viên',{exact:true})).toHaveAttribute('placeholder','Tìm MSSV, họ tên, đề tài, giảng viên…');await page.screenshot({path:`${screenshots}/business-${role}-desktop.png`,fullPage:true});
    await page.getByRole('button',{name:/^Bộ lọc/}).click();const filters=page.getByRole('dialog',{name:'Bộ lọc danh sách'});await expect(filters.getByRole('option',{name:'Đã rút',exact:true})).toHaveCount(0);await filters.getByRole('button',{name:'Hủy',exact:true}).click();
-   await page.setViewportSize({width:390,height:844});await expect(page.getByLabel('Tìm sinh viên',{exact:true})).toHaveAttribute('placeholder','Tìm MSSV, họ tên, đề tài…');
+   await page.setViewportSize({width:390,height:844});await expect(page.getByLabel('Tìm sinh viên',{exact:true})).toHaveAttribute('placeholder','Tìm MSSV, họ tên, đề tài, giảng viên…');
    await page.screenshot({path:`${screenshots}/business-${role}-mobile.png`,fullPage:true});await page.goto('/#/lecturer-guide');await expect(page).toHaveURL(/tab=guide/);await expect(page.getByRole('heading',{name:'Hướng dẫn sử dụng',exact:true})).toBeVisible();
    expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);expect(errors).toEqual([]);
   }finally{await context.close();}
@@ -1088,6 +1088,15 @@ test('project student list and grading tables sort via backend query params and 
   await reviewerSelect.selectOption(firstReviewerVal!);
   await filterDialog.getByRole('button',{name:'Áp dụng',exact:true}).click();
   await expect(page).toHaveURL(new RegExp(`reviewerId=${firstReviewerVal}`));
+
+  // Search box also matches lecturer names (GVHD & GVNX)
+  await page.getByRole('button',{name:/^Bộ lọc/}).click();
+  await page.getByRole('dialog',{name:'Bộ lọc danh sách'}).getByRole('button',{name:'Xóa bộ lọc',exact:true}).click();
+  const firstLecturerText=await page.locator('tbody tr').first().locator('td').nth(3).innerText();
+  const lecturerToken=firstLecturerText.split('\n')[0].replace(/^GVHD:\s*/,'').trim().split(/\s+/).slice(-2).join(' ');
+  await page.getByLabel('Tìm sinh viên',{exact:true}).fill(lecturerToken);
+  await expect(page).toHaveURL(new RegExp(`q=${encodeURIComponent(lecturerToken).replace(/%20/g,'(\\+|%20)')}`));
+  await expect(page.locator('tbody tr').first()).toContainText(lecturerToken);
   expect(errors).toEqual([]);
  }finally{
   await context.close();

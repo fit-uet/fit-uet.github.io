@@ -268,6 +268,16 @@ test('unread count endpoint logic returns counts without notification bodies or 
   const byBoth=await readCampaignEnrollments(admin,campaignId,{projection:'student-list',advisorId:'3',reviewerId:'1',limit:100});
   assert.equal(byBoth.total,2);
 
+  // Search box matches assigned lecturer names (GVHD, Đồng HD, and GVNX) as well as student/topic
+  const searchByAdvisor=await readCampaignEnrollments(admin,campaignId,{projection:'student-list',q:'gamma',limit:100});
+  assert.ok(searchByAdvisor.total>0);
+  assert.ok(searchByAdvisor.items.every(e=>e.assignments.some(a=>a.lecturerId===3)));
+  const searchByReviewer=await readCampaignEnrollments(admin,campaignId,{projection:'student-list',q:'beta',limit:100});
+  assert.ok(searchByReviewer.total>0);
+  assert.ok(searchByReviewer.items.every(e=>e.assignments.some(a=>a.lecturerId===2&&a.role==='reviewer')));
+  const searchByCoAndReviewer=await readCampaignEnrollments(admin,campaignId,{projection:'student-list',q:'alpha',limit:100});
+  assert.equal(searchByCoAndReviewer.total,45);
+
   // Invalid myRole rejected cleanly
   await assert.rejects(readCampaignEnrollments(alpha,campaignId,{projection:'student-list',myRole:'invalid'}),{code:'INVALID_ROLE_FILTER'});
  });

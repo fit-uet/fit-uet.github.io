@@ -35,8 +35,12 @@ export async function campaignEnrollments(actor: AuthenticatedUser, id: string, 
   if (query.topicStatus && (!['unregistered', 'pending', 'approved'].includes(query.topicStatus) || getCampaign(s, id).group !== 'project')) fail(422, 'INVALID_TOPIC_FILTER', 'Trạng thái đề tài chỉ áp dụng cho Thực hành nghiên cứu.');
   if (query.classId && !classes.some(c => c.id === query.classId) || query.courseCode && !classes.some(c => c.courseCode === query.courseCode)) fail(422, 'INVALID_CAMPAIGN_FILTER', 'Lớp/học phần không thuộc nhóm môn và học kỳ đã chọn.');
   const page = Math.max(1, Number(query.page) || 1), limit = Math.min(100, Math.max(1, Number(query.limit) || 25));
+  const lecturerById = new Map(s.lecturers.map(l => [l.id, l]));
   const items = s.enrollments.filter(e => {
-    const c = classes.find(c => c.id === e.classId); return c && mayRead(s, c, actor, e) && (!query.classId || c.id === query.classId) && (!query.courseCode || c.courseCode === query.courseCode) && (!query.lecturerId || e.assignments.some(a => a.lecturerId === Number(query.lecturerId))) && (!query.q || `${e.studentId} ${e.name} ${e.topic}`.toLocaleLowerCase('vi').includes(String(query.q).toLocaleLowerCase('vi')));
+    const c = classes.find(c => c.id === e.classId);
+    const q = query.q ? String(query.q).trim().toLocaleLowerCase('vi') : '';
+    const lecturerText = q ? e.assignments.map(a => { const l = lecturerById.get(a.lecturerId); return l ? `${l.name} ${l.email}` : ''; }).join(' ') : '';
+    return c && mayRead(s, c, actor, e) && (!query.classId || c.id === query.classId) && (!query.courseCode || c.courseCode === query.courseCode) && (!query.lecturerId || e.assignments.some(a => a.lecturerId === Number(query.lecturerId))) && (!q || `${e.studentId} ${e.name} ${e.topic} ${lecturerText}`.toLocaleLowerCase('vi').includes(q));
   }).map(e => ({ ...enrollmentView(s, classes.find(c => c.id === e.classId)!, e, actor), classCode: classes.find(c => c.id === e.classId)!.code, courseCode: classes.find(c => c.id === e.classId)!.courseCode })).filter(e => {
     const pair = e.evaluations?.[e.versions.at(-1)!.id] || {};
     return (!query.topicStatus || e.topicReview?.status === query.topicStatus) && (!query.status || query.status === 'all' || query.status === e.gradeStatus || query.status === e.status || query.status === 'notSubmitted' && (e.versions.at(-1)!.state !== 'submitted' || e.topicPermissions?.requiresResubmission) || query.status === 'advisorMissing' && e.canSeeGrades && !pair.advisor || query.status === 'reviewerMissing' && e.canSeeGrades && !pair.reviewer);

@@ -255,7 +255,16 @@ function listFilter(query: Record<string, any>) {
     if(!['primary','reviewer','co'].includes(role))fail(422,'INVALID_ROLE_FILTER','Vai trò phân công không hợp lệ.');
     filters.push(pushTargetRole(role));
   }
-  if(query.q){const search=searchMatch("(student_id||' '||json_extract(j,'$.name')||' '||json_extract(j,'$.topic'))",String(query.q));filters.push(search.sql);args.push(...search.args);}
+  if(query.q){
+    const q=String(query.q).trim();
+    if(q){
+      const recordSearch=searchMatch("(student_id||' '||json_extract(j,'$.name')||' '||json_extract(j,'$.topic'))",q);
+      const lecturerNameSearch=searchMatch('l.name',q);
+      const lecturerEmailSearch=searchMatch('l.email',q);
+      filters.push(`(${recordSearch.sql} OR EXISTS(SELECT 1 FROM json_each(json_extract(j,'$.assignments')) a JOIN lecturers l ON l.id=json_extract(a.value,'$.lecturerId') WHERE ${lecturerNameSearch.sql} OR ${lecturerEmailSearch.sql}))`);
+      args.push(...recordSearch.args,...lecturerNameSearch.args,...lecturerEmailSearch.args);
+    }
+  }
   if(query.assignmentStatus){
     const has=(role:string)=>`EXISTS(SELECT 1 FROM json_each(json_extract(j,'$.assignments')) a WHERE json_extract(a.value,'$.role')='${role}')`;
     const cases:Record<string,string>={missingPrimary:`NOT ${has('primary')}`,missingReviewer:`NOT ${has('reviewer')}`,complete:`${has('primary')} AND ${has('reviewer')}`};

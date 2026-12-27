@@ -24,10 +24,10 @@ test('function cards respect course group and role without exposing management t
 });
 
 test('search wording reflects the actual project and legacy search fields',()=>{
- assert.equal(campaignSearchPlaceholder('project'),'Tìm MSSV, họ tên, đề tài…');
- assert.equal(campaignSearchPlaceholder('project',true),'Tìm MSSV, họ tên, đề tài…');
+ assert.equal(campaignSearchPlaceholder('project'),'Tìm MSSV, họ tên, đề tài, giảng viên…');
+ assert.equal(campaignSearchPlaceholder('project',true),'Tìm MSSV, họ tên, đề tài, giảng viên…');
  assert.equal(campaignSearchPlaceholder('internship',true),'Tìm MSSV, họ tên, nơi thực tập…');
- assert.equal(campaignSearchPlaceholder('internship',false),'Tìm MSSV, họ tên, đề tài…');
+ assert.equal(campaignSearchPlaceholder('internship',false),'Tìm MSSV, họ tên, đề tài, giảng viên…');
 });
 
 test('historical project results belong to the selected submission, retain zero, and stay hidden without permission',()=>{
