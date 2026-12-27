@@ -77,7 +77,7 @@ export function campaignQuery(current: URLSearchParams, patch: Record<string, st
     for (const key of ['status', 'page', 'enrollmentId', 'panel', 'sort', 'dir']) next.delete(key);
     if (!['reports', 'grades'].includes(patch.tab)) next.delete('advisor');
     if (current.get('view') !== 'lecturer') next.delete('view');
-  } else if (['courseCode', 'classId', 'lecturerId', 'myRole', 'status', 'topicStatus', 'advisor', 'gradeStatus', 'submissionStatus', 'assignmentStatus', 'advisorChangeStatus', 'q', 'sort', 'dir'].some(key => key in patch)) next.delete('page');
+  } else if (['courseCode', 'classId', 'lecturerId', 'advisorId', 'reviewerId', 'myRole', 'status', 'topicStatus', 'advisor', 'gradeStatus', 'submissionStatus', 'assignmentStatus', 'advisorChangeStatus', 'q', 'sort', 'dir'].some(key => key in patch)) next.delete('page');
   for (const [key, value] of Object.entries(patch)) value ? next.set(key, value) : next.delete(key);
   return next;
 }

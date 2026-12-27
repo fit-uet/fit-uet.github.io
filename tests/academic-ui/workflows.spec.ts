@@ -1077,6 +1077,17 @@ test('project student list and grading tables sort via backend query params and 
   await finalHeader.getByRole('button',{name:'Tổng kết',exact:true}).click();
   await expect(finalHeader).toHaveAttribute('aria-sort','ascending');
   await expect(page).toHaveURL(/sort=finalScore&dir=asc/);
+
+  // Admin filter popover provides separate GVHD / Đồng HD and GVNX selectors
+  await page.getByRole('button',{name:/^Bộ lọc/}).click();
+  const filterDialog=page.getByRole('dialog',{name:'Bộ lọc danh sách'});
+  await expect(filterDialog.getByLabel('GVHD / Đồng HD',{exact:true})).toBeVisible();
+  await expect(filterDialog.getByLabel('GVNX',{exact:true})).toBeVisible();
+  const reviewerSelect=filterDialog.getByLabel('GVNX',{exact:true});
+  const firstReviewerVal=await reviewerSelect.locator('option').nth(1).getAttribute('value');
+  await reviewerSelect.selectOption(firstReviewerVal!);
+  await filterDialog.getByRole('button',{name:'Áp dụng',exact:true}).click();
+  await expect(page).toHaveURL(new RegExp(`reviewerId=${firstReviewerVal}`));
   expect(errors).toEqual([]);
  }finally{
   await context.close();

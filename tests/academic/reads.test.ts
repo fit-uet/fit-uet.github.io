@@ -258,6 +258,16 @@ test('unread count endpoint logic returns counts without notification bodies or 
   assert.equal((teachingView as any).roleSummary.primary,42);
   assert.equal((teachingView as any).roleSummary.reviewerGraded,1);
 
+  // Admin can filter separately by advisorId (primary/co) and reviewerId (reviewer) and combine both
+  const byAdvisor=await readCampaignEnrollments(admin,campaignId,{projection:'student-list',advisorId:'3',limit:100});
+  assert.ok(byAdvisor.total>0);
+  assert.ok(byAdvisor.items.every(e=>e.assignments.some(a=>a.lecturerId===3&&a.role!=='reviewer')));
+  const byReviewer=await readCampaignEnrollments(admin,campaignId,{projection:'student-list',reviewerId:'1',limit:100});
+  assert.equal(byReviewer.total,2);
+  assert.ok(byReviewer.items.every(e=>e.assignments.some(a=>a.lecturerId===1&&a.role==='reviewer')));
+  const byBoth=await readCampaignEnrollments(admin,campaignId,{projection:'student-list',advisorId:'3',reviewerId:'1',limit:100});
+  assert.equal(byBoth.total,2);
+
   // Invalid myRole rejected cleanly
   await assert.rejects(readCampaignEnrollments(alpha,campaignId,{projection:'student-list',myRole:'invalid'}),{code:'INVALID_ROLE_FILTER'});
  });

@@ -6,7 +6,7 @@ import { gradeNames, campaignSearchPlaceholder } from './campaignPresentation';
 import { useCampaignLayout, type CampaignFilter } from './CampaignLayoutContext';
 import { CampaignPopover } from './CampaignPopover';
 
-export const campaignFilterKeys = ['courseCode', 'classId', 'lecturerId', 'myRole', 'status', 'topicStatus', 'advisor','assignmentStatus','submissionStatus','gradeStatus','advisorChangeStatus'];
+export const campaignFilterKeys = ['courseCode', 'classId', 'lecturerId', 'advisorId', 'reviewerId', 'myRole', 'status', 'topicStatus', 'advisor','assignmentStatus','submissionStatus','gradeStatus','advisorChangeStatus'];
 export function CampaignListToolbar() {
   const layout = useCampaignLayout()!;
   const {meta, actor, tab, legacy, query, editQuery} = layout;
@@ -18,7 +18,14 @@ export function CampaignListToolbar() {
     {key:'classId',label:'Lớp học phần',options:meta.classes.filter(c=>!draft.courseCode||c.courseCode===draft.courseCode).map(c=>({value:c.id,label:c.code}))},
   ];
   if(meta.campaign.group==='project')filters.push({key:'topicStatus',label:'Trạng thái đề tài',options:Object.entries(TOPIC_STATUS_NAMES).map(([value,label])=>({value,label}))});
-  if(actor.role==='admin')filters.push({key:'lecturerId',label:'Giảng viên phân công',options:meta.lecturers.map(l=>({value:String(l.id),label:l.name}))});
+  if(actor.role==='admin'){
+    if(meta.campaign.group==='project'){
+      const lecturerOptions = meta.lecturers.map(l=>({value:String(l.id),label:l.name}));
+      filters.push({key:'advisorId',label:'GVHD / Đồng HD',options:lecturerOptions},{key:'reviewerId',label:'GVNX',options:lecturerOptions});
+    }else{
+      filters.push({key:'lecturerId',label:'Giảng viên phân công',options:meta.lecturers.map(l=>({value:String(l.id),label:l.name}))});
+    }
+  }
   if(meta.campaign.group==='project'){
     if(actor.role!=='admin'){
       filters.push({key:'myRole',label:'Vai trò của tôi',options:[{value:'primary',label:'GVHD chính'},{value:'reviewer',label:'GV nhận xét'},{value:'co',label:'Đồng hướng dẫn'}]});

@@ -248,6 +248,8 @@ function listFilter(query: Record<string, any>) {
   };
   for(const [name,sql] of [['classId','class_id'],['courseCode','courseCode']] as const) if(query[name]){filters.push(`${sql}=?`);args.push(String(query[name]));}
   if(query.lecturerId){filters.push(`EXISTS(SELECT 1 FROM json_each(json_extract(j,'$.assignments')) a WHERE json_extract(a.value,'$.lecturerId')=?)`);args.push(Number(query.lecturerId));}
+  if(query.advisorId){filters.push(`EXISTS(SELECT 1 FROM json_each(json_extract(j,'$.assignments')) a WHERE json_extract(a.value,'$.lecturerId')=? AND json_extract(a.value,'$.role') IN ('primary','co'))`);args.push(Number(query.advisorId));}
+  if(query.reviewerId){filters.push(`EXISTS(SELECT 1 FROM json_each(json_extract(j,'$.assignments')) a WHERE json_extract(a.value,'$.lecturerId')=? AND json_extract(a.value,'$.role')='reviewer')`);args.push(Number(query.reviewerId));}
   if(query.myRole){
     const role = String(query.myRole);
     if(!['primary','reviewer','co'].includes(role))fail(422,'INVALID_ROLE_FILTER','Vai trò phân công không hợp lệ.');
