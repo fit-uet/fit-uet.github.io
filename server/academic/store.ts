@@ -4,6 +4,7 @@ import { db } from '../db';
 import { COURSE_CATALOG, EMPTY_CLASS_SETTINGS, campaignKey, type AcademicClass, type AcademicSemester, type CourseEnrollment, type LecturerInfo, type CourseCampaign } from '../../src/shared/academic';
 import { hydrateLegacy } from './legacy';
 import { invalidateReadCache } from './reads';
+import { normalizeAutoNotifications } from './domain';
 
 export class AcademicError extends Error {
   constructor(public status: number, public code: string, message: string, public details?: unknown) { super(message); }
@@ -22,14 +23,22 @@ function assembleSnapshot(rows: Record<string, unknown>[]): Snapshot {
     if (row.kind === 'revision') result.revision = Number(row.data);
     else result[String(row.kind)].push(JSON.parse(String(row.data)));
   }
-  for (const p of result.campaigns!) p.settings = { ...EMPTY_CLASS_SETTINGS, ...p.settings };
+  for (const p of result.campaigns!) {
+    p.settings = { ...EMPTY_CLASS_SETTINGS, ...p.settings };
+    p.settings.autoNotifications = normalizeAutoNotifications(p.settings.autoNotifications, p.settings.notifyOnCompletion);
+  }
   result.storedClasses = structuredClone(result.classes);
   for (const c of result.classes) {
     const group = COURSE_CATALOG.find(x => x.code === c.courseCode)!.group;
     c.campaignId ||= campaignKey(c.semesterId, group);
     let parent = result.campaigns!.find(x => x.id === c.campaignId);
-    if (!parent) { parent = { id: c.campaignId, semesterId: c.semesterId, group, status: 'draft', settings: { ...EMPTY_CLASS_SETTINGS, ...c.settings }, revision: 0, legacy: c.legacy, pendingMigration: true }; result.campaigns!.push(parent); }
-    c.status = parent.status; c.settings = { ...parent.settings };
+    if (!parent) {
+      const merged = { ...EMPTY_CLASS_SETTINGS, ...c.settings };
+      merged.autoNotifications = normalizeAutoNotifications(merged.autoNotifications, merged.notifyOnCompletion);
+      parent = { id: c.campaignId, semesterId: c.semesterId, group, status: 'draft', settings: merged, revision: 0, legacy: c.legacy, pendingMigration: true };
+      result.campaigns!.push(parent);
+    }
+    c.status = parent.status; c.settings = { ...parent.settings, autoNotifications: { ...parent.settings.autoNotifications } };
   }
   return result;
 }

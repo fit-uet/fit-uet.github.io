@@ -202,10 +202,19 @@ export function CampaignSettingsPanel({ token, c, run, busy }: { token: string; 
             </label>
           </div>
 
-          <label className="flex items-center gap-2.5 text-xs text-slate-700 cursor-pointer">
-            <input type="checkbox" name="notifyOnCompletion" defaultChecked={c.settings.notifyOnCompletion} className="rounded border-slate-300 text-[#034ea1] focus:ring-[#034ea1]" />
-            <span>Thông báo sinh viên khi hoàn tất đánh giá</span>
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="flex items-center gap-2.5 text-xs text-slate-700 cursor-pointer">
+              <input type="checkbox" name="notifyOnCompletion" defaultChecked={c.settings.notifyOnCompletion} className="rounded border-slate-300 text-[#034ea1] focus:ring-[#034ea1]" />
+              <span>Thông báo sinh viên khi hoàn tất đánh giá</span>
+            </label>
+            <button
+              type="button"
+              onClick={() => layout?.editQuery({ tab: 'announcements' })}
+              className="text-xs font-semibold text-[#034ea1] hover:underline cursor-pointer"
+            >
+              Cấu hình chi tiết thông báo &amp; email tự động →
+            </button>
+          </div>
 
           <div className="pt-2">
             <Button type="submit" variant="primary" size="lg" leadingIcon={<Save size={15} />}>

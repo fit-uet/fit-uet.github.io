@@ -1142,3 +1142,34 @@ test('lecturer distinguishes advising vs reviewing roles with quick filter pills
   await context.close();
  }
 });
+
+test('admin controls automatic notifications and email delivery modes from Announcements tab',async({browser})=>{
+ const {page,context,classes,token,errors}=await session(browser,'admin');
+ const c=classes.find(x=>x.courseCode==='INT3132')!,headers={Authorization:'Bearer '+token};
+ const before=(await(await context.request.get(`${previewOrigin}/api/campaigns/${c.campaignId}`,{headers})).json()).campaign.settings.autoNotifications;
+ try{
+  await page.goto(`/#/campaigns/${c.campaignId}?tab=announcements`);
+  const panel=page.locator('section[aria-label="Thông báo và email tự động"]');
+  await expect(panel).toBeVisible();
+
+  const gradingGroup=panel.getByRole('radiogroup',{name:'Nhắc hạn chấm điểm',exact:true});
+  await expect(gradingGroup.getByRole('radio',{name:'Tắt',exact:true})).toHaveAttribute('aria-checked','true');
+
+  await gradingGroup.getByRole('radio',{name:'Chỉ Web',exact:true}).click();
+  const evalGroup=panel.getByRole('radiogroup',{name:'Hoàn tất đánh giá',exact:true});
+  await evalGroup.getByRole('radio',{name:'Chỉ Web',exact:true}).click();
+
+  await panel.getByRole('button',{name:'Lưu cấu hình tự động',exact:true}).click();
+  await expect(page.locator('[data-toast-variant="success"]').filter({hasText:'Đã lưu cấu hình thông báo tự động.'})).toBeVisible();
+
+  await page.reload();
+  const reloadedPanel=page.locator('section[aria-label="Thông báo và email tự động"]');
+  await expect(reloadedPanel.getByRole('radiogroup',{name:'Nhắc hạn chấm điểm',exact:true}).getByRole('radio',{name:'Chỉ Web',exact:true})).toHaveAttribute('aria-checked','true');
+  await expect(reloadedPanel.getByRole('radiogroup',{name:'Hoàn tất đánh giá',exact:true}).getByRole('radio',{name:'Chỉ Web',exact:true})).toHaveAttribute('aria-checked','true');
+  expect(errors).toEqual([]);
+ }finally{
+  const meta=await(await context.request.get(`${previewOrigin}/api/campaigns/${c.campaignId}`,{headers})).json();
+  await context.request.put(`${previewOrigin}/api/admin/campaigns/${c.campaignId}/settings`,{headers,data:{expectedRevision:meta.campaign.revision,settings:{autoNotifications:before}}});
+  await context.close();
+ }
+});

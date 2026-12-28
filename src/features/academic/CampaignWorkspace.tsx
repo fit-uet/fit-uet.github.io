@@ -29,6 +29,7 @@ const CampaignMarkdown = lazy(() => import('./CampaignMarkdown').then(module => 
 
 const LegacyCampaignPanels = lazy(() => import('./LegacyCampaignPanels').then(module => ({ default: module.LegacyCampaignPanels })));
 const ClassAnnouncement = lazy(() => import('./ClassCommunications').then(module => ({ default: module.ClassAnnouncement })));
+const AutoNotificationSettings = lazy(() => import('./ClassCommunications').then(module => ({ default: module.AutoNotificationSettings })));
 const ClassQuestions = lazy(() => import('./ClassCommunications').then(module => ({ default: module.ClassQuestions })));
 const ClassChat = lazy(() => import('./ClassCommunications').then(module => ({ default: module.ClassChat })));
 const CampaignMigration = lazy(() => import('./CampaignMigration').then(module => ({ default: module.CampaignMigration })));
@@ -373,6 +374,7 @@ function CampaignWorkspace({ id, token, user }: { id: string; token: string; use
       )}
       {tab === 'announcements' && admin && (
         <div className="max-w-5xl mx-auto space-y-6">
+          <AutoNotificationSettings token={token} campaign={p} onSaved={refresh} />
           <section className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs" aria-label="Phạm vi thông báo">
             <FormField label="Gửi tới học phần"><select className={academicInput} value={query.get('courseCode')||''} onChange={e=>editQuery({courseCode:e.target.value,classId:''})}><option value="">Toàn nhóm môn</option>{[...new Set(data.classes.map(c=>c.courseCode))].map(code=><option key={code} value={code}>{code}</option>)}</select></FormField>
             <FormField label="Gửi tới lớp"><select className={academicInput} value={query.get('classId')||''} onChange={e=>editQuery({classId:e.target.value})}><option value="">Tất cả lớp trong phạm vi</option>{data.classes.filter(c=>!query.get('courseCode')||c.courseCode===query.get('courseCode')).map(c=><option key={c.id} value={c.id}>{c.code}</option>)}</select></FormField>

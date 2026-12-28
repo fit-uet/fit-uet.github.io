@@ -1,7 +1,7 @@
 import { db } from '../db';
 import type { CourseEnrollment } from '../../src/shared/academic';
 import { COURSE_CATALOG } from '../../src/shared/academic';
-import { currentVersion, newClass, newEnrollment, newSemester, now, requireAdmin, text } from './domain';
+import { currentVersion, newClass, newEnrollment, newSemester, normalizeAutoNotifications, now, requireAdmin, text } from './domain';
 import { commit, fail, readPreview, savePreview, snapshot, type ChangeSet, type Snapshot } from './store';
 import type { AuthenticatedUser } from '../types';
 import { campaignKey, EMPTY_CLASS_SETTINGS } from '../../src/shared/academic';
@@ -94,7 +94,10 @@ export async function hydrateLegacy(s: Snapshot) {
       for (const [field, key] of Object.entries({ plan: 'implementation_plan_md', registrationRules: 'registration_rules_md', studentGuide: 'student_guide_md', lecturerGuide: 'lecturer_guide_md', studentFaq: 'faq_student_md', lecturerFaq: 'faq_lecturer_md', allowedCohorts: 'allowed_registration_cohorts' })) if (settings[key] !== undefined) p.settings[field] = settings[key];
       p.settings.notifyOnCompletion = settings.notify_on_grade_submission !== '0';
       p.settings.publishGradesToStudents = settings.publish_grades_to_students === '1';
-      for (const c of s.classes.filter(c => c.campaignId === p.id)) c.settings = { ...p.settings };
+      let parsedAuto: unknown = undefined;
+      if (settings.auto_notifications_json) { try { parsedAuto = JSON.parse(settings.auto_notifications_json); } catch {} }
+      p.settings.autoNotifications = normalizeAutoNotifications(parsedAuto ?? p.settings.autoNotifications, p.settings.notifyOnCompletion);
+      for (const c of s.classes.filter(c => c.campaignId === p.id)) c.settings = { ...p.settings, autoNotifications: { ...p.settings.autoNotifications } };
     }
   }
   if (!s.enrollments.some(e => e.legacy)) return;

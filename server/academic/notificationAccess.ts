@@ -8,7 +8,7 @@ export function academicRecipientAllowed(s: Snapshot, row: any, sending = false)
   const email = normalized(row.recipient_email);
   const lecturer = s.lecturers.find(l => normalized(l.email) === email);
   let audience = [c.id];
-  if (row.type === 'course_announcement' && row.academic_campaign_id) {
+  if ((row.type === 'course_announcement' || row.type === 'course_grading_reminder') && row.academic_campaign_id) {
     const ids = typeof row.academic_audience_class_ids === 'string' ? JSON.parse(row.academic_audience_class_ids) : [];
     audience = s.classes.filter(x => x.campaignId === row.academic_campaign_id && (!ids.length || ids.includes(x.id))).map(x => x.id);
   }

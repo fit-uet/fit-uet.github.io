@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { db } from '../db';
 import type { AuthenticatedUser } from '../types';
-import type { AcademicClass, CourseEnrollment, EnrollmentView, AssignmentRole, ClassStatus, Term } from '../../src/shared/academic';
+import type { AcademicClass, AutoNotificationKey, CourseEnrollment, EnrollmentView, AssignmentRole, ClassStatus, Term } from '../../src/shared/academic';
 import { COURSE_CATALOG, campaignKey } from '../../src/shared/academic';
 import {
-  allocateReviewers, buildReviewerSummary, course, currentVersion, emptyVersion, getClass, getEnrollment,
+  allocateReviewers, autoNotificationMode, buildReviewerSummary, course, currentVersion, emptyVersion, getClass, getEnrollment,
   hasGrade, inWindow, lecturerFor, mayRead, newClass, newEnrollment, newSemester,
   normalized, now, requireAdmin, requireRead, requireRevision, requireWindow,
   requireWritable, reviewerLoad, reviewerPool, score, text, totalScore, validateAssignments, validateSettings,
@@ -130,13 +130,33 @@ export async function enrollmentAction(actor: AuthenticatedUser, enrollmentId: s
   const e = getEnrollment(s, enrollmentId); const c = getClass(s, e.classId);
   applyEnrollmentAction(s, c, e, actor, input, action);
   const events: AcademicEvent[] = [];
-  if (action === 'review') events.push(event(e, 'submission_review', 'Phản hồi bài nộp', e.needsRevision ? e.reviewComment : 'Đã hủy yêu cầu sửa bài.', `${e.id}:review:${e.revision + 1}`));
-  if (action === 'assignments') events.push(event(e, 'course_assignment', 'Cập nhật phân công giảng viên', `Khoa đã cập nhật phân công cho lớp ${c.code}.`, `${e.id}:assignment:${e.revision + 1}`));
+  if (action === 'review') pushConfiguredEvent(events, c, e, 'submissionReview', 'submission_review', 'Phản hồi bài nộp', e.needsRevision ? e.reviewComment : 'Đã hủy yêu cầu sửa bài.', `${e.id}:review:${e.revision + 1}`);
+  if (action === 'assignments') pushConfiguredEvent(events, c, e, 'assignmentUpdated', 'course_assignment', 'Cập nhật phân công giảng viên', `Khoa đã cập nhật phân công cho lớp ${c.code}.`, `${e.id}:assignment:${e.revision + 1}`);
   await commit(s, actor.id, `${actor.role === 'admin' ? 'admin' : actor.role === 'student' ? 'student' : 'lecturer'}.enrollment.${action}`, { enrollments: [e], events }, text(input.reason));
   return enrollmentView(s, c, e, actor);
 }
 export function event(e: CourseEnrollment, type: string, subject: string, body: string, id: string = randomUUID()): AcademicEvent {
   return { id, email: e.email, userId: null, classId: e.classId, enrollmentId: e.id, type, subject, body };
+}
+export function pushConfiguredEvent(
+  events: AcademicEvent[],
+  c: AcademicClass,
+  e: CourseEnrollment,
+  key: AutoNotificationKey,
+  type: string,
+  subject: string,
+  body: string,
+  id: string = randomUUID(),
+  overrides: Partial<AcademicEvent> = {}
+) {
+  const mode = autoNotificationMode(c, key);
+  if (mode === 'off') return;
+  events.push({
+    ...event(e, type, subject, body, id),
+    ...overrides,
+    deliveryMode: mode,
+    forceImmediate: mode === 'website_and_email' ? Boolean(overrides.forceImmediate) : false,
+  });
 }
 export function applyGrade(s: Snapshot, c: AcademicClass, e: CourseEnrollment, actor: AuthenticatedUser, role: string, input: any): AcademicEvent[] {
   requireRead(s, c, actor, e); requireWritable(c, e); requireRevision(e.revision, input.expectedRevision); requireWindow(c, 'grading');
@@ -180,7 +200,11 @@ export function applyGrade(s: Snapshot, c: AcademicClass, e: CourseEnrollment, a
     if ((!progress && !report && !company || !v.objectKey) && !text(input.comment)) fail(422, 'COMMENT_REQUIRED', 'Cần ghi lý do điểm 0.');
     e.internshipGrade = { progress, report, company, comment: text(input.comment), lecturerId: l.id, assignmentId: assignment.id, submittedAt: e.internshipGrade?.submittedAt || now(), updatedAt: now() };
   }
-  return !beforeComplete && totalScore(c, e) != null && c.settings.notifyOnCompletion ? [event(e, 'course_evaluation_complete', `Hoàn tất đánh giá ${c.code}`, 'Giảng viên đã hoàn tất nộp đánh giá về Khoa. Điểm chính thức được công bố trên Cổng Đào tạo.', `${e.id}:${v.id}:completed`)] : [];
+  const events: AcademicEvent[] = [];
+  if (!beforeComplete && totalScore(c, e) != null) {
+    pushConfiguredEvent(events, c, e, 'evaluationComplete', 'course_evaluation_complete', `Hoàn tất đánh giá ${c.code}`, 'Giảng viên đã hoàn tất nộp đánh giá về Khoa. Điểm chính thức được công bố trên Cổng Đào tạo.', `${e.id}:${v.id}:completed`);
+  }
+  return events;
 }
 export async function grade(actor: AuthenticatedUser, enrollmentId: string, role: string, input: any) {
   const s = await enrollmentSnapshot(enrollmentId); const e = getEnrollment(s, enrollmentId); const c = getClass(s, e.classId);
@@ -247,7 +271,7 @@ export async function applyReviewers(actor: AuthenticatedUser, id: string) {
   for (const e of changed) {
     const a = e.assignments.find(a => a.role === 'reviewer')!; const l = s.lecturers.find(l => l.id === a.lecturerId)!;
     const cls = getClass(s, e.classId);
-    events.push({ ...event(e, 'reviewer_assigned', `Phân công nhận xét ${cls.code}`, `Thầy/Cô được phân công nhận xét cho sinh viên ${e.name} (${e.studentId}), lớp ${cls.code}, ${s.semesters.find(x => x.id === cls.semesterId)?.name}.`), email: l.email });
+    pushConfiguredEvent(events, cls, e, 'reviewerAssigned', 'reviewer_assigned', `Phân công nhận xét ${cls.code}`, `Thầy/Cô được phân công nhận xét cho sinh viên ${e.name} (${e.studentId}), lớp ${cls.code}, ${s.semesters.find(x => x.id === cls.semesterId)?.name}.`, undefined, { email: l.email });
   }
   await commitEnrollmentBatches(s, actor.id, 'admin.reviewers.apply', { enrollments: changed, previewId: id, previewResult: result, events }); return result;
 }

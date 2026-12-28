@@ -6,7 +6,7 @@ import type { AuthenticatedUser } from '../types';
 import { COURSE_CATALOG, EMPTY_CLASS_SETTINGS, GROUP_NAMES, campaignKey, type CourseEnrollment, type AcademicClass } from '../../src/shared/academic';
 import { fail, type Snapshot } from './store';
 import { canJoin, enrollmentView } from './service';
-import { requireRead, getClass, course,lecturerFor } from './domain';
+import { requireRead, getClass, course, lecturerFor, normalizeAutoNotifications } from './domain';
 import { hydrateLegacy } from './legacy';
 
 const campaignIdSql = `COALESCE(json_extract(c.data,'$.campaignId'),c.semester_id||CASE WHEN json_extract(c.data,'$.courseCode') IN ('INT3131','INT3132') THEN ':project' ELSE ':internship' END)`;
@@ -137,12 +137,20 @@ export async function readContext(actor: AuthenticatedUser, id = '', section = '
     else if (row.kind === 'targetExists') targetExists = item.n > 0;
     else s[String(row.kind)].push(item);
   }
-  for (const p of s.campaigns!) p.settings = { ...EMPTY_CLASS_SETTINGS, ...p.settings };
+  for (const p of s.campaigns!) {
+    p.settings = { ...EMPTY_CLASS_SETTINGS, ...p.settings };
+    p.settings.autoNotifications = normalizeAutoNotifications(p.settings.autoNotifications, p.settings.notifyOnCompletion);
+  }
   for (const c of s.classes) {
     const group = course(c).group; c.campaignId ||= campaignKey(c.semesterId, group);
     let p = s.campaigns!.find(p => p.id === c.campaignId);
-    if (!p) { p = { id: c.campaignId, semesterId: c.semesterId, group, status: 'draft', legacy: c.legacy, pendingMigration: true, revision: 0, settings: { ...EMPTY_CLASS_SETTINGS, ...c.settings } }; s.campaigns!.push(p); }
-    c.status = p.status; c.settings = { ...p.settings };
+    if (!p) {
+      const merged = { ...EMPTY_CLASS_SETTINGS, ...c.settings };
+      merged.autoNotifications = normalizeAutoNotifications(merged.autoNotifications, merged.notifyOnCompletion);
+      p = { id: c.campaignId, semesterId: c.semesterId, group, status: 'draft', legacy: c.legacy, pendingMigration: true, revision: 0, settings: merged };
+      s.campaigns!.push(p);
+    }
+    c.status = p.status; c.settings = { ...p.settings, autoNotifications: { ...p.settings.autoNotifications } };
   }
   // No legacy enrollment hydration here; only the shared settings overlay.
   applyReadSettings(s, settings);
@@ -163,7 +171,10 @@ function applyReadSettings(s: Snapshot, rows: any[]) {
     for (const [field,key] of Object.entries({ plan:'implementation_plan_md',registrationRules:'registration_rules_md',studentGuide:'student_guide_md',lecturerGuide:'lecturer_guide_md',studentFaq:'faq_student_md',lecturerFaq:'faq_lecturer_md',allowedCohorts:'allowed_registration_cohorts' })) if (settings[key] !== undefined) p.settings[field] = settings[key];
     p.settings.notifyOnCompletion = settings.notify_on_grade_submission !== '0';
     p.settings.publishGradesToStudents = settings.publish_grades_to_students === '1';
-    for (const c of s.classes.filter(c=>c.campaignId===p.id)) c.settings={...p.settings};
+    let parsedAuto: unknown = undefined;
+    if (settings.auto_notifications_json) { try { parsedAuto = JSON.parse(settings.auto_notifications_json); } catch {} }
+    p.settings.autoNotifications = normalizeAutoNotifications(parsedAuto ?? p.settings.autoNotifications, p.settings.notifyOnCompletion);
+    for (const c of s.classes.filter(c=>c.campaignId===p.id)) c.settings={...p.settings, autoNotifications: { ...p.settings.autoNotifications }};
   }
 }
 let readCaches = new WeakMap<object, Map<string, { data: any; expiresAt: number; stamp:string }>>();

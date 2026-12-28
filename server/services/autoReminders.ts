@@ -1,5 +1,6 @@
 import { rowsToSettings, cleanStudentName } from './helpers';
 import { legacyCampaignArchived } from '../academic/legacyGuard';
+import { normalizeAutoNotifications } from '../academic/domain';
 
 export async function checkAndQueueScheduledReminders(dbClient: any): Promise<{
   studentCount: number;
@@ -10,17 +11,21 @@ export async function checkAndQueueScheduledReminders(dbClient: any): Promise<{
     (
       await dbClient.execute(`
     SELECT key, value FROM settings
-    WHERE key IN ('final_report_close_at', 'grading_close_at')
+    WHERE key IN ('final_report_close_at', 'grading_close_at', 'auto_notifications_json', 'notify_on_grade_submission')
   `)
     ).rows
   );
+  let parsedAuto: unknown = undefined;
+  if (settings.auto_notifications_json) { try { parsedAuto = JSON.parse(settings.auto_notifications_json); } catch {} }
+  const autoModes = normalizeAutoNotifications(parsedAuto, settings.notify_on_grade_submission !== '0');
 
   const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
   let studentCount = 0;
   let lecturerCount = 0;
 
   // 1. Check final_report_close_at (T-3 to T-0 days)
-  if (settings.final_report_close_at) {
+  if (settings.final_report_close_at && autoModes.submissionReminder !== 'off') {
+    const subStatus = autoModes.submissionReminder === 'website_only' ? 'website_only' : 'queued';
     const reportDeadline = new Date(settings.final_report_close_at);
     const diffHours = (reportDeadline.getTime() - now.getTime()) / (1000 * 60 * 60);
 
@@ -67,8 +72,8 @@ export async function checkAndQueueScheduledReminders(dbClient: any): Promise<{
 
         await dbClient.execute({
           sql: `INSERT INTO notifications (user_id, recipient_email, type, subject, body, status, created_at)
-                VALUES (?, ?, ?, ?, ?, 'queued', datetime('now', '+7 hours'))`,
-          args: [Number(r.id), r.email || r.personal_email, 'final_report_due_reminder', subject, body],
+                VALUES (?, ?, ?, ?, ?, ?, datetime('now', '+7 hours'))`,
+          args: [Number(r.id), r.email || r.personal_email, 'final_report_due_reminder', subject, body, subStatus],
         });
         studentCount++;
       }
@@ -76,7 +81,8 @@ export async function checkAndQueueScheduledReminders(dbClient: any): Promise<{
   }
 
   // 2. Check grading_close_at (T-3 to T-0 days)
-  if (settings.grading_close_at) {
+  if (settings.grading_close_at && autoModes.gradingReminder !== 'off') {
+    const gradeStatus = autoModes.gradingReminder === 'website_only' ? 'website_only' : 'queued';
     const gradeDeadline = new Date(settings.grading_close_at);
     const diffHours = (gradeDeadline.getTime() - now.getTime()) / (1000 * 60 * 60);
 
@@ -167,8 +173,8 @@ export async function checkAndQueueScheduledReminders(dbClient: any): Promise<{
 
         await dbClient.execute({
           sql: `INSERT INTO notifications (user_id, recipient_email, type, subject, body, status, created_at)
-                VALUES (?, ?, ?, ?, ?, 'queued', datetime('now', '+7 hours'))`,
-          args: [userMatch ? Number(userMatch.id) : null, gv.lecturer_email, 'lecturer_grade_pending_reminder', subject, body],
+                VALUES (?, ?, ?, ?, ?, ?, datetime('now', '+7 hours'))`,
+          args: [userMatch ? Number(userMatch.id) : null, gv.lecturer_email, 'lecturer_grade_pending_reminder', subject, body, gradeStatus],
         });
         lecturerCount++;
       }

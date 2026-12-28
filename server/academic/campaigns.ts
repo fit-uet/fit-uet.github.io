@@ -1,9 +1,11 @@
 import { db } from '../db';
-import { COURSE_CATALOG, EMPTY_CLASS_SETTINGS, GROUP_NAMES, campaignKey, type CourseCampaign, type CourseGroup, type CampaignSummary } from '../../src/shared/academic';
+import { AUTO_NOTIFICATION_TYPES, COURSE_CATALOG, DEFAULT_AUTO_NOTIFICATIONS, EMPTY_CLASS_SETTINGS, GROUP_NAMES, campaignKey, type AutoNotificationKey, type CourseCampaign, type CourseGroup, type CampaignSummary } from '../../src/shared/academic';
 import type { AuthenticatedUser } from '../types';
 import { commit, fail, metadataSnapshot, readPreview, savePreview, snapshot, type Snapshot } from './store';
 import { canJoin, classSummaries, enrollmentView } from './service';
 import { course, currentVersion, mayRead, requireAdmin, requireRevision, text, validateSettings } from './domain';
+import { invalidateUnreadCountsCache } from '../services/unread';
+import { invalidateMyNotificationsCache } from '../services/myNotifications';
 
 export const newCampaign = (semesterId: string, group: CourseGroup): CourseCampaign => ({ id: campaignKey(semesterId, group), semesterId, group, status: 'draft', settings: { ...EMPTY_CLASS_SETTINGS }, revision: 0, legacy: false });
 export const getCampaign = (s: Snapshot, id: string) => s.campaigns?.find(p => p.id === id) || fail(404, 'CAMPAIGN_NOT_FOUND', 'Không tìm thấy nhóm môn trong học kỳ.');
@@ -54,7 +56,56 @@ export function legacySettingRows(settings: CourseCampaign['settings']) {
   }
   for (const [field, key] of Object.entries({ plan: 'implementation_plan_md', registrationRules: 'registration_rules_md', studentGuide: 'student_guide_md', lecturerGuide: 'lecturer_guide_md', studentFaq: 'faq_student_md', lecturerFaq: 'faq_lecturer_md', allowedCohorts: 'allowed_registration_cohorts' })) rows.push({ key, value: String(settings[field] || '') });
   rows.push({ key: 'notify_on_grade_submission', value: settings.notifyOnCompletion ? '1' : '0' });
-  rows.push({ key: 'publish_grades_to_students', value: settings.publishGradesToStudents ? '1' : '0' }); return rows;
+  rows.push({ key: 'publish_grades_to_students', value: settings.publishGradesToStudents ? '1' : '0' });
+  rows.push({ key: 'auto_notifications_json', value: JSON.stringify(settings.autoNotifications) });
+  return rows;
+}
+async function syncQueuedNotificationsForCampaign(p: CourseCampaign, classIds: string[]) {
+  const offTypes: string[] = [];
+  const webOnlyTypes: string[] = [];
+  for (const key of Object.keys(DEFAULT_AUTO_NOTIFICATIONS) as AutoNotificationKey[]) {
+    const mode = p.settings.autoNotifications?.[key];
+    if (mode === 'off') offTypes.push(...AUTO_NOTIFICATION_TYPES[key]);
+    else if (mode === 'website_only') webOnlyTypes.push(...AUTO_NOTIFICATION_TYPES[key]);
+  }
+  const classJson = JSON.stringify(classIds);
+  const scopeSql = p.legacy
+    ? '(academic_class_id IN (SELECT value FROM json_each(?)) OR academic_class_id IS NULL)'
+    : 'academic_class_id IN (SELECT value FROM json_each(?))';
+  let deleted = 0, convertedToWebOnly = 0;
+  if (offTypes.length && (classIds.length || p.legacy)) {
+    const typesJson = JSON.stringify(offTypes);
+    const delNotif = await db.execute({
+      sql: `DELETE FROM notifications WHERE status='queued' AND type IN (SELECT value FROM json_each(?)) AND ${scopeSql}`,
+      args: [typesJson, classJson],
+    });
+    deleted = Number(delNotif.rowsAffected || 0);
+    if (classIds.length) {
+      await db.execute({
+        sql: `DELETE FROM academic_outbox WHERE delivered_at IS NULL AND json_extract(data,'$.type') IN (SELECT value FROM json_each(?)) AND json_extract(data,'$.classId') IN (SELECT value FROM json_each(?))`,
+        args: [typesJson, classJson],
+      });
+    }
+  }
+  if (webOnlyTypes.length && (classIds.length || p.legacy)) {
+    const typesJson = JSON.stringify(webOnlyTypes);
+    const updNotif = await db.execute({
+      sql: `UPDATE notifications SET status='website_only', error=NULL WHERE status='queued' AND type IN (SELECT value FROM json_each(?)) AND ${scopeSql}`,
+      args: [typesJson, classJson],
+    });
+    convertedToWebOnly = Number(updNotif.rowsAffected || 0);
+    if (classIds.length) {
+      await db.execute({
+        sql: `UPDATE academic_outbox SET data=json_set(data,'$.deliveryMode','website_only','$.forceImmediate',json('false')) WHERE delivered_at IS NULL AND json_extract(data,'$.type') IN (SELECT value FROM json_each(?)) AND json_extract(data,'$.classId') IN (SELECT value FROM json_each(?))`,
+        args: [typesJson, classJson],
+      });
+    }
+  }
+  if (deleted > 0 || convertedToWebOnly > 0) {
+    invalidateUnreadCountsCache();
+    invalidateMyNotificationsCache();
+  }
+  return { deleted, convertedToWebOnly };
 }
 export async function updateCampaign(actor: AuthenticatedUser, id: string, input: any) {
   requireAdmin(actor); const s = await metadataSnapshot({ includeLegacySettings: true }); const old = getCampaign(s, id); const p = structuredClone(old);
@@ -72,8 +123,13 @@ export async function updateCampaign(actor: AuthenticatedUser, id: string, input
   }
   if (input.settings) p.settings = validateSettings(input.settings, p.settings);
   if (input.status) p.status = input.status;
-  const classes = campaignClasses(s, id).map(c => ({ ...structuredClone(c), settings: { ...p.settings }, status: p.status }));
-  await commit(s, actor.id, 'admin.campaign.update', { campaigns: [p], classes, ...(p.legacy && input.settings ? { legacySettings: legacySettingRows(p.settings) } : {}) }, text(input.reason)); return p;
+  const classes = campaignClasses(s, id).map(c => ({ ...structuredClone(c), settings: { ...p.settings, autoNotifications: { ...p.settings.autoNotifications } }, status: p.status }));
+  await commit(s, actor.id, 'admin.campaign.update', { campaigns: [p], classes, ...(p.legacy && input.settings ? { legacySettings: legacySettingRows(p.settings) } : {}) }, text(input.reason));
+  if (input.settings && ('autoNotifications' in input.settings || 'notifyOnCompletion' in input.settings)) {
+    const queuedCleanup = await syncQueuedNotificationsForCampaign(p, classes.map(c => c.id));
+    return { ...p, queuedCleanup };
+  }
+  return p;
 }
 export async function campaignMigrationPreview(actor: AuthenticatedUser, resolutions: Record<string, { sourceClassId?: string; status?: string; settings?: unknown }> = {}) {
   requireAdmin(actor); const s = await snapshot(); const rows: any[] = []; const campaigns: CourseCampaign[] = []; const classes = [];

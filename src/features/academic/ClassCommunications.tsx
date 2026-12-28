@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, CheckCircle2, CircleHelp, Download, Eye, MessageCircle, Paperclip, RefreshCw, Save, Search, Send, Users, X } from 'lucide-react';
+import { Bell, CheckCircle2, CircleHelp, Clock, Download, Eye, Mail, MessageCircle, Paperclip, RefreshCw, Save, Search, Send, SlidersHorizontal, Users, X } from 'lucide-react';
 import { API_BASE } from '../../shared';
-import type { AcademicClassSummary, EnrollmentView, LecturerInfo } from '../../shared/academic';
+import {
+  DEFAULT_AUTO_NOTIFICATIONS,
+  type AcademicClassSummary,
+  type AutoNotificationKey,
+  type AutoNotificationMode,
+  type AutoNotificationSettings as AutoNotificationConfig,
+  type CampaignSummary,
+  type EnrollmentView,
+  type LecturerInfo,
+} from '../../shared/academic';
 import { Button, FormField, toast } from '../../shared/ui';
 import { academicApi, academicDownload } from './client';
 import { academicInput } from './form';
@@ -843,6 +852,265 @@ export function ClassQuestions({ token, user, c }: { token: string; user: any; c
         </form>
       )}
     </div>
+  );
+}
+
+const AUTO_NOTIFICATION_GROUPS: {
+  id: 'schedule' | 'event';
+  title: string;
+  subtitle: string;
+  items: {
+    key: AutoNotificationKey;
+    label: string;
+    description: string;
+    audience: string;
+    projectOnly?: boolean;
+  }[];
+}[] = [
+  {
+    id: 'schedule',
+    title: 'Tự động theo lịch (07:05 hằng ngày, trong 72 giờ trước hạn)',
+    subtitle: 'Quét định kỳ khi sắp đến mốc đóng nộp bài hoặc đóng chấm điểm.',
+    items: [
+      {
+        key: 'gradingReminder',
+        label: 'Nhắc hạn chấm điểm',
+        description: 'Gom 1 thông báo danh sách sinh viên chưa hoàn thiện điểm cho mỗi giảng viên.',
+        audience: 'GVHD, GVNX',
+      },
+      {
+        key: 'submissionReminder',
+        label: 'Nhắc hạn nộp báo cáo',
+        description: 'Nhắc sinh viên chưa nộp bài đầy đủ hoặc đang cần nộp lại.',
+        audience: 'Sinh viên',
+      },
+    ],
+  },
+  {
+    id: 'event',
+    title: 'Tự động theo sự kiện nghiệp vụ',
+    subtitle: 'Tự sinh ngay khi có thao tác nộp bài, nhận xét, phân công hoặc chấm điểm.',
+    items: [
+      {
+        key: 'evaluationComplete',
+        label: 'Hoàn tất đánh giá',
+        description: 'Thông báo khi sinh viên đã có đủ tất cả đầu điểm.',
+        audience: 'Sinh viên',
+      },
+      {
+        key: 'submissionReceived',
+        label: 'Xác nhận đã nhận bài nộp',
+        description: 'Xác nhận ngay sau khi sinh viên nộp báo cáo thành công.',
+        audience: 'Sinh viên',
+      },
+      {
+        key: 'submissionReview',
+        label: 'Phản hồi / yêu cầu sửa bài',
+        description: 'Khi giảng viên hoặc Khoa yêu cầu sửa bài hoặc hủy yêu cầu.',
+        audience: 'Sinh viên',
+      },
+      {
+        key: 'reviewerAssigned',
+        label: 'Phân công GV nhận xét (GVNX)',
+        description: 'Khi Khoa áp dụng phân công giảng viên nhận xét.',
+        audience: 'GVNX',
+        projectOnly: true,
+      },
+      {
+        key: 'assignmentUpdated',
+        label: 'Cập nhật phân công GVHD',
+        description: 'Khi Khoa thay đổi phân công giảng viên hướng dẫn.',
+        audience: 'Sinh viên',
+      },
+      {
+        key: 'advisorChange',
+        label: 'Luồng xin đổi GVHD',
+        description: 'Khi sinh viên gửi yêu cầu hoặc GV/Khoa duyệt, từ chối đổi GVHD.',
+        audience: 'GVHD, Sinh viên',
+      },
+    ],
+  },
+];
+
+const MODE_OPTIONS: { value: AutoNotificationMode; label: string }[] = [
+  { value: 'off', label: 'Tắt' },
+  { value: 'website_only', label: 'Chỉ Web' },
+  { value: 'website_and_email', label: 'Web + Email' },
+];
+
+export function AutoNotificationSettings({
+  token,
+  campaign,
+  onSaved,
+}: {
+  token: string;
+  campaign: CampaignSummary;
+  onSaved: () => Promise<void>;
+}) {
+  const savedConfig: AutoNotificationConfig = {
+    ...DEFAULT_AUTO_NOTIFICATIONS,
+    ...(campaign.settings.autoNotifications || {}),
+  };
+  const savedKey = JSON.stringify(savedConfig);
+  const [draft, setDraft] = useState<AutoNotificationConfig>(savedConfig);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setDraft(JSON.parse(savedKey));
+  }, [campaign.id, campaign.revision, savedKey]);
+
+  const visibleGroups = AUTO_NOTIFICATION_GROUPS.map(g => ({
+    ...g,
+    items: g.items.filter(item => !item.projectOnly || campaign.group === 'project'),
+  }));
+  const visibleKeys = visibleGroups.flatMap(g => g.items.map(i => i.key));
+  const isDirty = visibleKeys.some(k => draft[k] !== savedConfig[k]);
+  const emailOnCount = visibleKeys.filter(k => draft[k] === 'website_and_email').length;
+  const webOnlyCount = visibleKeys.filter(k => draft[k] === 'website_only').length;
+  const offCount = visibleKeys.filter(k => draft[k] === 'off').length;
+  const readOnly = saving || campaign.status === 'archived' || !!campaign.pendingMigration;
+
+  const saveConfig = async () => {
+    setSaving(true);
+    try {
+      const res: any = await academicApi(token, `/api/admin/campaigns/${campaign.id}/settings`, 'PUT', {
+        expectedRevision: campaign.revision,
+        settings: { autoNotifications: draft },
+      });
+      const cleanup = res?.queuedCleanup;
+      const parts = ['Đã lưu cấu hình thông báo tự động.'];
+      if (cleanup?.deleted) parts.push(`Đã xóa ${cleanup.deleted} email đang chờ.`);
+      if (cleanup?.convertedToWebOnly) parts.push(`Đã chuyển ${cleanup.convertedToWebOnly} email đang chờ sang Chỉ Web.`);
+      toast.success(parts.join(' '));
+      await onSaved();
+    } catch (err: any) {
+      toast.error(err.message || 'Không thể lưu cấu hình thông báo tự động.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section
+      className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-6 space-y-5"
+      aria-label="Thông báo và email tự động"
+    >
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-4 border-b border-slate-100">
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#034ea1] flex items-center justify-center shrink-0 mt-0.5">
+            <SlidersHorizontal size={18} />
+          </div>
+          <div>
+            <h3 className="font-bold text-slate-900 text-base">Thông báo &amp; Email tự động</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Kiểm soát các thông báo hệ thống tự tạo cho toàn nhóm môn. Khi tắt email hoặc tắt hẳn, các thư đang chờ trong hàng đợi của mục đó cũng được hủy ngay.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0 text-[11px] font-medium">
+          <span className="px-2.5 py-1 rounded-full bg-blue-50 text-[#034ea1] border border-blue-100 inline-flex items-center gap-1">
+            <Mail size={12} /> Web + Email: {emailOnCount}
+          </span>
+          <span className="px-2.5 py-1 rounded-full bg-slate-50 text-slate-700 border border-slate-200">
+            Chỉ Web: {webOnlyCount}
+          </span>
+          <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+            Đang tắt: {offCount}
+          </span>
+        </div>
+      </div>
+
+      <div className="space-y-5">
+        {visibleGroups.map(group => (
+          <div key={group.id} className="space-y-2.5">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+              {group.id === 'schedule' ? <Clock size={14} className="text-[#034ea1]" /> : <Bell size={14} className="text-[#034ea1]" />}
+              <span>{group.title}</span>
+            </div>
+            <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden bg-white">
+              {group.items.map(item => {
+                const value = draft[item.key];
+                return (
+                  <div
+                    key={item.key}
+                    className="px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-slate-50/60 transition-colors"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-semibold text-slate-900">{item.label}</span>
+                        <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                          {item.audience}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">{item.description}</p>
+                    </div>
+
+                    <div
+                      role="radiogroup"
+                      aria-label={item.label}
+                      className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200/80 shrink-0 self-start md:self-center"
+                    >
+                      {MODE_OPTIONS.map(opt => {
+                        const active = value === opt.value;
+                        const activeStyle =
+                          opt.value === 'website_and_email'
+                            ? 'bg-[#034ea1] text-white shadow-2xs'
+                            : opt.value === 'website_only'
+                            ? 'bg-white text-[#034ea1] ring-1 ring-[#034ea1]/25 shadow-2xs'
+                            : 'bg-slate-700 text-white shadow-2xs';
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            disabled={readOnly}
+                            onClick={() => setDraft(prev => ({ ...prev, [item.key]: opt.value }))}
+                            className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                              active ? activeStyle : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100">
+        <span className="text-xs text-slate-500">
+          {isDirty ? 'Có thay đổi chưa lưu.' : 'Cấu hình đang được áp dụng.'}
+        </span>
+        <div className="flex items-center gap-2">
+          {isDirty && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={readOnly}
+              onClick={() => setDraft(savedConfig)}
+            >
+              Khôi phục
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="primary"
+            disabled={readOnly || !isDirty}
+            leadingIcon={<Save size={14} />}
+            onClick={saveConfig}
+          >
+            {saving ? 'Đang lưu...' : 'Lưu cấu hình tự động'}
+          </Button>
+        </div>
+      </div>
+    </section>
   );
 }
 

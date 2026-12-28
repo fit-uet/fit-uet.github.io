@@ -3,7 +3,7 @@ import type { AcademicEvent, Snapshot } from './store';
 import { commit, enrollmentSnapshot, fail, snapshot } from './store';
 import { course, getClass, getEnrollment, hasGrade, isBachelor, lecturerFor, now, requireRevision, text } from './domain';
 import { deliverAcademicOutbox } from './outbox';
-import { enrollmentView, event } from './service';
+import { enrollmentView, pushConfiguredEvent } from './service';
 import type { CourseEnrollment } from '../../src/shared/academic';
 
 export async function requestAdvisorChange(
@@ -77,17 +77,17 @@ export async function requestAdvisorChange(
   const currentLecturer = s.lecturers.find(l => l.id === currentAdvisor.lecturerId);
   const events: AcademicEvent[] = [];
   if (currentLecturer?.email) {
-    events.push({
-      ...event(
-        e,
-        'advisor_change_requested',
-        `Yêu cầu đổi GVHD từ sinh viên ${e.name}`,
-        `Sinh viên ${e.name} (${e.studentId}) lớp ${c.code} đã gửi yêu cầu xin chuyển GVHD sang Thầy/Cô ${targetLecturer.name}.\nLý do: ${reason}\nThầy/Cô vui lòng vào hệ thống để xem xét và duyệt yêu cầu.`,
-        `${reqId}:requested`
-      ),
-      email: currentLecturer.email,
-      forceImmediate: true,
-    });
+    pushConfiguredEvent(
+      events,
+      c,
+      e,
+      'advisorChange',
+      'advisor_change_requested',
+      `Yêu cầu đổi GVHD từ sinh viên ${e.name}`,
+      `Sinh viên ${e.name} (${e.studentId}) lớp ${c.code} đã gửi yêu cầu xin chuyển GVHD sang Thầy/Cô ${targetLecturer.name}.\nLý do: ${reason}\nThầy/Cô vui lòng vào hệ thống để xem xét và duyệt yêu cầu.`,
+      `${reqId}:requested`,
+      { email: currentLecturer.email, forceImmediate: true }
+    );
   }
 
   await commit(s, actor.id, 'student.advisor_change.request', { enrollments: [e], events }, reason);
@@ -170,16 +170,17 @@ export async function reviewAdvisorChange(
 
   if (input.status === 'rejected') {
     req.status = 'rejected';
-    events.push({
-      ...event(
-        e,
-        'advisor_change_rejected',
-        'Yêu cầu thay đổi GVHD không được duyệt',
-        `Yêu cầu xin đổi GVHD của bạn trong học phần ${c.code} đã bị từ chối bởi ${reviewerName}.${reviewComment ? `\nLý do phản hồi: ${reviewComment}` : ''}`,
-        `${req.id}:rejected`
-      ),
-      forceImmediate: true,
-    });
+    pushConfiguredEvent(
+      events,
+      c,
+      e,
+      'advisorChange',
+      'advisor_change_rejected',
+      'Yêu cầu thay đổi GVHD không được duyệt',
+      `Yêu cầu xin đổi GVHD của bạn trong học phần ${c.code} đã bị từ chối bởi ${reviewerName}.${reviewComment ? `\nLý do phản hồi: ${reviewComment}` : ''}`,
+      `${req.id}:rejected`,
+      { forceImmediate: true }
+    );
   } else {
     req.status = 'approved';
 
@@ -214,45 +215,46 @@ export async function reviewAdvisorChange(
     }
 
     // 1. To Student
-    events.push({
-      ...event(
-        e,
-        'advisor_change_approved',
-        'Yêu cầu thay đổi GVHD đã được duyệt',
-        `Yêu cầu xin đổi GVHD của bạn trong học phần ${c.code} đã được duyệt bởi ${reviewerName}.\nGiảng viên hướng dẫn mới: ${newLecturer.name} (${newLecturer.email}).${course(c).group === 'project' && e.topic ? '\nLưu ý: Đề tài của bạn đã được chuyển về trạng thái Chờ duyệt để GVHD mới xem xét lại.' : ''}`,
-        `${req.id}:approved:student`
-      ),
-      forceImmediate: true,
-    });
+    pushConfiguredEvent(
+      events,
+      c,
+      e,
+      'advisorChange',
+      'advisor_change_approved',
+      'Yêu cầu thay đổi GVHD đã được duyệt',
+      `Yêu cầu xin đổi GVHD của bạn trong học phần ${c.code} đã được duyệt bởi ${reviewerName}.\nGiảng viên hướng dẫn mới: ${newLecturer.name} (${newLecturer.email}).${course(c).group === 'project' && e.topic ? '\nLưu ý: Đề tài của bạn đã được chuyển về trạng thái Chờ duyệt để GVHD mới xem xét lại.' : ''}`,
+      `${req.id}:approved:student`,
+      { forceImmediate: true }
+    );
 
     // 2. To Old Advisor
     if (oldLecturer?.email) {
-      events.push({
-        ...event(
-          e,
-          'advisor_change_released',
-          `Bàn giao sinh viên hướng dẫn ${e.name}`,
-          `Yêu cầu đổi GVHD của sinh viên ${e.name} (${e.studentId}) lớp ${c.code} đã được duyệt hoàn tất bởi ${reviewerName}.\nSinh viên đã được bàn giao sang giảng viên ${newLecturer.name}.`,
-          `${req.id}:approved:old`
-        ),
-        email: oldLecturer.email,
-        forceImmediate: true,
-      });
+      pushConfiguredEvent(
+        events,
+        c,
+        e,
+        'advisorChange',
+        'advisor_change_released',
+        `Bàn giao sinh viên hướng dẫn ${e.name}`,
+        `Yêu cầu đổi GVHD của sinh viên ${e.name} (${e.studentId}) lớp ${c.code} đã được duyệt hoàn tất bởi ${reviewerName}.\nSinh viên đã được bàn giao sang giảng viên ${newLecturer.name}.`,
+        `${req.id}:approved:old`,
+        { email: oldLecturer.email, forceImmediate: true }
+      );
     }
 
     // 3. To New Advisor
     if (newLecturer.email) {
-      events.push({
-        ...event(
-          e,
-          'advisor_change_assigned',
-          `Phân công hướng dẫn sinh viên ${e.name}`,
-          `Thầy/Cô đã được phân công hướng dẫn sinh viên ${e.name} (${e.studentId}) lớp ${c.code}.${e.topic ? `\nĐề tài đăng ký: ${e.topic}` : ''}\nVui lòng đăng nhập hệ thống để xem thông tin và hướng dẫn sinh viên.`,
-          `${req.id}:approved:new`
-        ),
-        email: newLecturer.email,
-        forceImmediate: true,
-      });
+      pushConfiguredEvent(
+        events,
+        c,
+        e,
+        'advisorChange',
+        'advisor_change_assigned',
+        `Phân công hướng dẫn sinh viên ${e.name}`,
+        `Thầy/Cô đã được phân công hướng dẫn sinh viên ${e.name} (${e.studentId}) lớp ${c.code}.${e.topic ? `\nĐề tài đăng ký: ${e.topic}` : ''}\nVui lòng đăng nhập hệ thống để xem thông tin và hướng dẫn sinh viên.`,
+        `${req.id}:approved:new`,
+        { email: newLecturer.email, forceImmediate: true }
+      );
     }
   }
 
@@ -313,16 +315,17 @@ export async function bulkReviewAdvisorChanges(
 
     if (status === 'rejected') {
       req.status = 'rejected';
-      events.push({
-        ...event(
-          e,
-          'advisor_change_rejected',
-          'Yêu cầu thay đổi GVHD không được duyệt',
-          `Yêu cầu xin đổi GVHD của bạn trong học phần ${c.code} đã bị từ chối bởi ${reviewerName}.${reviewComment ? `\nLý do: ${reviewComment}` : ''}`,
-          `${req.id}:rejected`
-        ),
-        forceImmediate: true,
-      });
+      pushConfiguredEvent(
+        events,
+        c,
+        e,
+        'advisorChange',
+        'advisor_change_rejected',
+        'Yêu cầu thay đổi GVHD không được duyệt',
+        `Yêu cầu xin đổi GVHD của bạn trong học phần ${c.code} đã bị từ chối bởi ${reviewerName}.${reviewComment ? `\nLý do: ${reviewComment}` : ''}`,
+        `${req.id}:rejected`,
+        { forceImmediate: true }
+      );
     } else {
       req.status = 'approved';
       const oldLecturer = s.lecturers.find(l => l.id === req.currentLecturerId);
@@ -349,43 +352,44 @@ export async function bulkReviewAdvisorChanges(
         e.topicReview.updatedAt = now();
       }
 
-      events.push({
-        ...event(
-          e,
-          'advisor_change_approved',
-          'Yêu cầu thay đổi GVHD đã được duyệt',
-          `Yêu cầu xin đổi GVHD của bạn trong học phần ${c.code} đã được duyệt bởi ${reviewerName}.\nGiảng viên hướng dẫn mới: ${newLecturer.name} (${newLecturer.email}).${course(c).group === 'project' && e.topic ? '\nLưu ý: Đề tài của bạn đã được chuyển về trạng thái Chờ duyệt để GVHD mới xem xét lại.' : ''}`,
-          `${req.id}:approved:student`
-        ),
-        forceImmediate: true,
-      });
+      pushConfiguredEvent(
+        events,
+        c,
+        e,
+        'advisorChange',
+        'advisor_change_approved',
+        'Yêu cầu thay đổi GVHD đã được duyệt',
+        `Yêu cầu xin đổi GVHD của bạn trong học phần ${c.code} đã được duyệt bởi ${reviewerName}.\nGiảng viên hướng dẫn mới: ${newLecturer.name} (${newLecturer.email}).${course(c).group === 'project' && e.topic ? '\nLưu ý: Đề tài của bạn đã được chuyển về trạng thái Chờ duyệt để GVHD mới xem xét lại.' : ''}`,
+        `${req.id}:approved:student`,
+        { forceImmediate: true }
+      );
 
       if (oldLecturer?.email) {
-        events.push({
-          ...event(
-            e,
-            'advisor_change_released',
-            `Bàn giao sinh viên hướng dẫn ${e.name}`,
-            `Yêu cầu đổi GVHD của sinh viên ${e.name} (${e.studentId}) lớp ${c.code} đã được duyệt hoàn tất bởi ${reviewerName}.\nSinh viên đã được bàn giao sang giảng viên ${newLecturer.name}.`,
-            `${req.id}:approved:old`
-          ),
-          email: oldLecturer.email,
-          forceImmediate: true,
-        });
+        pushConfiguredEvent(
+          events,
+          c,
+          e,
+          'advisorChange',
+          'advisor_change_released',
+          `Bàn giao sinh viên hướng dẫn ${e.name}`,
+          `Yêu cầu đổi GVHD của sinh viên ${e.name} (${e.studentId}) lớp ${c.code} đã được duyệt hoàn tất bởi ${reviewerName}.\nSinh viên đã được bàn giao sang giảng viên ${newLecturer.name}.`,
+          `${req.id}:approved:old`,
+          { email: oldLecturer.email, forceImmediate: true }
+        );
       }
 
       if (newLecturer.email) {
-        events.push({
-          ...event(
-            e,
-            'advisor_change_assigned',
-            `Phân công hướng dẫn sinh viên ${e.name}`,
-            `Thầy/Cô đã được phân công hướng dẫn sinh viên ${e.name} (${e.studentId}) lớp ${c.code}.${e.topic ? `\nĐề tài đăng ký: ${e.topic}` : ''}\nVui lòng đăng nhập hệ thống để xem thông tin và hướng dẫn sinh viên.`,
-            `${req.id}:approved:new`
-          ),
-          email: newLecturer.email,
-          forceImmediate: true,
-        });
+        pushConfiguredEvent(
+          events,
+          c,
+          e,
+          'advisorChange',
+          'advisor_change_assigned',
+          `Phân công hướng dẫn sinh viên ${e.name}`,
+          `Thầy/Cô đã được phân công hướng dẫn sinh viên ${e.name} (${e.studentId}) lớp ${c.code}.${e.topic ? `\nĐề tài đăng ký: ${e.topic}` : ''}\nVui lòng đăng nhập hệ thống để xem thông tin và hướng dẫn sinh viên.`,
+          `${req.id}:approved:new`,
+          { email: newLecturer.email, forceImmediate: true }
+        );
       }
     }
     modifiedEnrollments.push(e);

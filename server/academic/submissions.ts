@@ -7,7 +7,8 @@ import type { SubmissionVersion } from '../../src/shared/academic';
 import { commit, enrollmentSnapshot, fail } from './store';
 import { readEnrollment } from './reads';
 import { course, currentVersion, driveUrl, getClass, getEnrollment, hasGrade, now, requireRead, requireRevision, requireWindow, requireWritable } from './domain';
-import { enrollmentView, event } from './service';
+import { enrollmentView, pushConfiguredEvent } from './service';
+import type { AcademicEvent } from './store';
 
 export async function checkSubmissionDriveLinks(actor: AuthenticatedUser, enrollmentId: string, input: { slidesUrl?: string; demoUrl?: string }) {
   const { c } = await readEnrollment(actor, enrollmentId);
@@ -64,7 +65,9 @@ export async function submitBundle(actor: AuthenticatedUser, enrollmentId: strin
       version.objectKey = uploadedKey; version.filename = safeFilename(file.name); version.size = file.bytes.length;
     }
     e.versions.push(version); e.needsRevision = false; e.reviewComment = ''; e.reopenUntil = null;
-    await commit(s, actor.id, 'student.submission.submit', { enrollments: [e], events: [event(e, 'course_submission_received', `Đã nhận bài ${c.code}`, 'Hệ thống đã nhận bộ bài nộp của bạn.', `${e.id}:${version.id}:received`)] });
+    const events: AcademicEvent[] = [];
+    pushConfiguredEvent(events, c, e, 'submissionReceived', 'course_submission_received', `Đã nhận bài ${c.code}`, 'Hệ thống đã nhận bộ bài nộp của bạn.', `${e.id}:${version.id}:received`);
+    await commit(s, actor.id, 'student.submission.submit', { enrollments: [e], events });
     return enrollmentView(s, c, e, actor);
   } catch (error) {
     if (uploadedKey) await deleteReportObject(uploadedKey).catch(() => undefined);

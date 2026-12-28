@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import {
-  COURSE_CATALOG, EMPTY_CLASS_SETTINGS, TERM_NAMES, campaignKey,
-  type AcademicClass, type AcademicSemester, type ClassSettings, type CourseEnrollment,
+  COURSE_CATALOG, DEFAULT_AUTO_NOTIFICATIONS, EMPTY_CLASS_SETTINGS, TERM_NAMES, campaignKey,
+  type AcademicClass, type AcademicSemester, type AutoNotificationKey, type AutoNotificationMode,
+  type AutoNotificationSettings, type ClassSettings, type CourseEnrollment,
   type CourseEvaluation, type LecturerInfo, type SubmissionVersion, type Term,
 } from '../../src/shared/academic';
 import { fail, type Snapshot } from './store';
@@ -58,20 +59,60 @@ export function requireWindow(c: AcademicClass, kind: 'topic' | 'submission' | '
   const cfg = c.settings;
   if (!inWindow(cfg[`${kind}OpenAt`], cfg[`${kind}CloseAt`])) fail(403, 'OUTSIDE_WINDOW', 'Thao tác nằm ngoài thời gian Khoa cho phép.');
 }
+const AUTO_NOTIFICATION_MODES = new Set<AutoNotificationMode>(['off', 'website_only', 'website_and_email']);
+export function normalizeAutoNotifications(raw?: unknown, notifyOnCompletion?: boolean): AutoNotificationSettings {
+  const result: AutoNotificationSettings = { ...DEFAULT_AUTO_NOTIFICATIONS };
+  const source = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+  let hasExplicitEval = false;
+  for (const key of Object.keys(DEFAULT_AUTO_NOTIFICATIONS) as AutoNotificationKey[]) {
+    const mode = source[key];
+    if (typeof mode === 'string' && AUTO_NOTIFICATION_MODES.has(mode as AutoNotificationMode)) {
+      result[key] = mode as AutoNotificationMode;
+      if (key === 'evaluationComplete') hasExplicitEval = true;
+    }
+  }
+  if (!hasExplicitEval && notifyOnCompletion === false) result.evaluationComplete = 'off';
+  return result;
+}
+export function autoNotificationMode(c: AcademicClass, key: AutoNotificationKey): AutoNotificationMode {
+  return normalizeAutoNotifications(c.settings.autoNotifications, c.settings.notifyOnCompletion)[key];
+}
 export function validateSettings(input: unknown, existing = EMPTY_CLASS_SETTINGS): ClassSettings {
   if (!input || typeof input !== 'object') fail(422, 'INVALID_SETTINGS', 'Cấu hình không hợp lệ.');
-  const settings = { ...existing };
+  const rawInput = input as Record<string, unknown>;
+  const settings: ClassSettings = {
+    ...existing,
+    autoNotifications: normalizeAutoNotifications(existing.autoNotifications, existing.notifyOnCompletion),
+  };
+  let explicitEvalMode = false;
   for (const key of Object.keys(EMPTY_CLASS_SETTINGS) as (keyof ClassSettings)[]) {
-    if (!(key in (input as object))) continue;
-    if (key === 'notifyOnCompletion' || key === 'publishGradesToStudents' || key === 'allowSubmitWithoutTopicApproval') {
-      if (typeof input[key] !== 'boolean') fail(422, 'INVALID_SETTINGS', `Giá trị ${key} phải là boolean.`);
-      settings[key] = input[key];
+    if (!(key in rawInput)) continue;
+    if (key === 'autoNotifications') {
+      const patch = rawInput[key];
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch)) fail(422, 'INVALID_SETTINGS', 'Cấu hình thông báo tự động không hợp lệ.');
+      const next = { ...settings.autoNotifications };
+      for (const [k, v] of Object.entries(patch as Record<string, unknown>)) {
+        if (!(k in DEFAULT_AUTO_NOTIFICATIONS)) fail(422, 'INVALID_SETTINGS', `Loại thông báo không hợp lệ: ${k}.`);
+        if (typeof v !== 'string' || !AUTO_NOTIFICATION_MODES.has(v as AutoNotificationMode)) fail(422, 'INVALID_SETTINGS', `Chế độ thông báo ${k} không hợp lệ.`);
+        next[k as AutoNotificationKey] = v as AutoNotificationMode;
+        if (k === 'evaluationComplete') explicitEvalMode = true;
+      }
+      settings.autoNotifications = next;
+    } else if (key === 'notifyOnCompletion' || key === 'publishGradesToStudents' || key === 'allowSubmitWithoutTopicApproval') {
+      if (typeof rawInput[key] !== 'boolean') fail(422, 'INVALID_SETTINGS', `Giá trị ${key} phải là boolean.`);
+      settings[key] = rawInput[key] as boolean;
     } else {
-      const value = text(input[key]);
+      const value = text(rawInput[key]);
       if (value.length > 100_000) fail(422, 'INVALID_SETTINGS', 'Nội dung cấu hình quá dài.');
       if (key.endsWith('At') && value && (!/(Z|[+-]\d\d:\d\d)$/.test(value) || !Number.isFinite(Date.parse(value)))) fail(422, 'INVALID_TIME', 'Thời gian phải có múi giờ (ví dụ +07:00).');
-      settings[key] = value;
+      (settings as unknown as Record<string, unknown>)[key] = value;
     }
+  }
+  if (explicitEvalMode) {
+    settings.notifyOnCompletion = settings.autoNotifications.evaluationComplete !== 'off';
+  } else if ('notifyOnCompletion' in rawInput) {
+    if (!settings.notifyOnCompletion) settings.autoNotifications.evaluationComplete = 'off';
+    else if (settings.autoNotifications.evaluationComplete === 'off') settings.autoNotifications.evaluationComplete = 'website_and_email';
   }
   for (const kind of ['topic', 'submission', 'grading', 'registration', 'confirmation', 'advisorRequest'] as const) {
     if (settings[`${kind}OpenAt`] && settings[`${kind}CloseAt`] && Date.parse(settings[`${kind}OpenAt`]) > Date.parse(settings[`${kind}CloseAt`])) fail(422, 'INVALID_WINDOW', 'Thời điểm mở phải trước thời điểm đóng.');

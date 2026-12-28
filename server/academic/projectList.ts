@@ -1,6 +1,6 @@
 import type { AuthenticatedUser } from '../types';
 import type { CourseEnrollment } from '../../src/shared/academic';
-import { applyEnrollmentAction, applyGrade, enrollmentView, event } from './service';
+import { applyEnrollmentAction, applyGrade, enrollmentView, pushConfiguredEvent } from './service';
 import { getClass, getEnrollment, requireRead, requireRevision } from './domain';
 import { requireCampaign } from './campaigns';
 import { AcademicError, commit, fail, snapshot, type Snapshot, type AcademicEvent } from './store';
@@ -19,12 +19,12 @@ function applyRow(s:Snapshot, actor:AuthenticatedUser, patch:ProjectPatch) {
   const events:AcademicEvent[]=[];let field='';
   try {
   const action=(kind:any,input:any)=>applyEnrollmentAction(s,c,e,actor,{...input,expectedRevision:patch.expectedRevision},kind);
-  if(patch.assignments!==undefined){field='assignments';action('assignments',{assignments:patch.assignments});events.push(event(e,'course_assignment','Cập nhật phân công giảng viên',`Khoa đã cập nhật phân công cho lớp ${c.code}.`));}
+  if(patch.assignments!==undefined){field='assignments';action('assignments',{assignments:patch.assignments});pushConfiguredEvent(events,c,e,'assignmentUpdated','course_assignment','Cập nhật phân công giảng viên',`Khoa đã cập nhật phân công cho lớp ${c.code}.`);}
   if(patch.topic){field='topic';const {approve,title,reason}=patch.topic;action(title===undefined&&approve?'topicApprove':'topic',{title,reason});}
   if(patch.grades){field='grades';
     for(const role of Object.keys(patch.grades)){if(!['advisor','reviewer'].includes(role))fail(422,'INVALID_GRADE_ROLE','Phần điểm không hợp lệ.');events.push(...applyGrade(s,c,e,actor,role,{...patch.grades[role],expectedRevision:patch.expectedRevision}));}
   }
-  if(patch.review){field='review';action('review',patch.review);events.push(event(e,'submission_review','Phản hồi bài nộp',e.reviewComment||'Đã hủy yêu cầu sửa bài.'));}
+  if(patch.review){field='review';action('review',patch.review);pushConfiguredEvent(events,c,e,'submissionReview','submission_review','Phản hồi bài nộp',e.reviewComment||'Đã hủy yêu cầu sửa bài.');}
   if(patch.gradeLock){field='gradeLock';action('gradeLock',patch.gradeLock);}
   if(patch.reopen){field='reopen';action('reopen',patch.reopen);}
   return {e,events};

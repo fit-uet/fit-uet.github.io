@@ -23,6 +23,37 @@ export interface CourseCampaign {
 export interface CampaignSummary extends CourseCampaign {
   semesterName: string; name: string; classCount: number; enrollmentCount: number; studentCount: number;
 }
+export type AutoNotificationMode = 'off' | 'website_only' | 'website_and_email';
+export type AutoNotificationKey =
+  | 'gradingReminder'
+  | 'submissionReminder'
+  | 'evaluationComplete'
+  | 'submissionReceived'
+  | 'submissionReview'
+  | 'reviewerAssigned'
+  | 'assignmentUpdated'
+  | 'advisorChange';
+export type AutoNotificationSettings = Record<AutoNotificationKey, AutoNotificationMode>;
+export const DEFAULT_AUTO_NOTIFICATIONS: AutoNotificationSettings = {
+  gradingReminder: 'off',
+  submissionReminder: 'website_and_email',
+  evaluationComplete: 'website_and_email',
+  submissionReceived: 'website_and_email',
+  submissionReview: 'website_and_email',
+  reviewerAssigned: 'website_and_email',
+  assignmentUpdated: 'website_and_email',
+  advisorChange: 'website_and_email',
+};
+export const AUTO_NOTIFICATION_TYPES: Record<AutoNotificationKey, string[]> = {
+  gradingReminder: ['course_grading_reminder', 'lecturer_grade_pending_reminder'],
+  submissionReminder: ['course_submission_reminder', 'final_report_due_reminder'],
+  evaluationComplete: ['course_evaluation_complete', 'grade_submitted'],
+  submissionReceived: ['course_submission_received'],
+  submissionReview: ['submission_review'],
+  reviewerAssigned: ['reviewer_assigned'],
+  assignmentUpdated: ['course_assignment'],
+  advisorChange: ['advisor_change_requested', 'advisor_change_approved', 'advisor_change_rejected', 'advisor_change_released', 'advisor_change_assigned'],
+};
 export interface ClassSettings {
   topicOpenAt: string; topicCloseAt: string;
   submissionOpenAt: string; submissionCloseAt: string;
@@ -35,6 +66,7 @@ export interface ClassSettings {
   allowedCohorts: string; notifyOnCompletion: boolean;
   publishGradesToStudents: boolean;
   allowSubmitWithoutTopicApproval: boolean;
+  autoNotifications: AutoNotificationSettings;
 }
 export const EMPTY_CLASS_SETTINGS: ClassSettings = {
   topicOpenAt: '', topicCloseAt: '', submissionOpenAt: '', submissionCloseAt: '',
@@ -43,6 +75,7 @@ export const EMPTY_CLASS_SETTINGS: ClassSettings = {
   studentFaq: '', lecturerFaq: '', registrationRules: '', allowedCohorts: 'K66,K67,K68', notifyOnCompletion: true,
   publishGradesToStudents: false,
   allowSubmitWithoutTopicApproval: false,
+  autoNotifications: { ...DEFAULT_AUTO_NOTIFICATIONS },
 };
 export interface AcademicClass {
   campaignId: string;
