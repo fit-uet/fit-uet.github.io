@@ -12,6 +12,7 @@ import {
 import { commit, commitEnrollmentBatches, enrollmentSnapshot, fail, metadataSnapshot, readPreview, savePreview, snapshot, type AcademicEvent, type Snapshot } from './store';
 import { newCampaign } from './campaigns';
 import { editTopic, topicPermissions, topicSubmissionCurrent } from './topics';
+import { emptyTopicReview } from './topicMigration';
 
 export function canJoin(c: AcademicClass, actor: AuthenticatedUser) {
   const year = Number(actor.email.match(/^(\d{2})\d{6}@vnu\.edu\.vn$/)?.[1]);
@@ -158,6 +159,20 @@ export function applyGrade(s: Snapshot, c: AcademicClass, e: CourseEnrollment, a
     const pair = e.evaluations[v.id] ||= {};
     pair[role] = { score: value, comment, lecturerId: l.id, assignmentId: assignment.id, submittedAt: pair[role]?.submittedAt || now(), updatedAt: now() };
     e.submissionLockedAt ||= now();
+    if (role === 'advisor' && submissionValid && e.topic.trim() && e.topicReview?.status !== 'approved') {
+      const approvedAt = now();
+      e.topicReview = {
+        ...(e.topicReview || emptyTopicReview()),
+        status: 'approved',
+        source: 'advisor',
+        approvedById: actor.id,
+        approvedByLecturerId: l.id,
+        approvedByName: l.name,
+        approvedAssignmentId: assignment.id,
+        approvedAt,
+        updatedAt: approvedAt,
+      };
+    }
   } else {
     if (role !== 'internship') fail(422, 'WRONG_COURSE', 'Thực tập dùng ba đầu điểm.');
     const progress = score(input.progress), report = score(input.report), company = score(input.company);

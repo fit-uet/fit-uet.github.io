@@ -234,13 +234,48 @@ test('allowSubmitWithoutTopicApproval lets students submit and lecturers grade w
   assert.equal(enrollmentView(await snapshot(), c, await fresh(), alpha).topicPermissions?.canGradeSubmitted, false);
   await assert.rejects(mark(8), errorCode('TOPIC_SUBMISSION_REQUIRED'));
 
+  // Assign reviewer (beta, id 2) and let reviewer grade first while topic is still pending
+  const sRev = await snapshot();
+  const revRow = await fresh();
+  revRow.assignments = [
+    ...revRow.assignments.filter(a => a.role !== 'co'),
+    { id: 'rev-1', lecturerId: 2, role: 'reviewer', assignedAt: new Date().toISOString() },
+  ];
+  await commit(sRev, 1, 'admin.test.assign_reviewer', { enrollments: [revRow] });
+
   // Re-submitting on the new topic version unlocks grading again (still pending)
   await submit(true);
-  assert.equal(enrollmentView(await snapshot(), c, await fresh(), alpha).topicPermissions?.canGradeSubmitted, true);
-  await mark(8.5, 'Chấm khi không yêu cầu duyệt đề tài');
-  assert.equal((await fresh()).evaluations[currentVersion(await fresh()).id]?.advisor?.score, 8.5);
+  const beforeRev = await fresh();
+  assert.equal(enrollmentView(await snapshot(), c, beforeRev, alpha).topicPermissions?.canGradeSubmitted, true);
 
-  // Turning the setting off restores strict approval checks
+  // Reviewer grading first keeps topic pending, while advisor can still approve or auto-approve by grading
+  await grade(beta, e.id, 'reviewer', { expectedRevision: beforeRev.revision, submissionVersionId: currentVersion(beforeRev).id, score: 8.7, comment: 'GVNX chấm trước' });
+  const afterRev = await fresh();
+  assert.equal(afterRev.topicReview?.status, 'pending');
+  assert.equal(enrollmentView(await snapshot(), c, afterRev, alpha).topicPermissions?.canApprove, true);
+  assert.equal(enrollmentView(await snapshot(), c, afterRev, alpha).topicPermissions?.canEdit, false);
+
+  // When GVHD grades the submitted project, the pending topic is automatically approved
+  await mark(8.5, 'Chấm khi không yêu cầu duyệt đề tài');
+  const afterAdv = await fresh();
+  assert.equal(afterAdv.evaluations[currentVersion(afterAdv).id]?.advisor?.score, 8.5);
+  assert.equal(afterAdv.topicReview?.status, 'approved');
+  assert.equal(afterAdv.topicReview?.approvedByLecturerId, 1);
+  assert.equal(afterAdv.topicReview?.source, 'advisor');
+
+  // Turning the setting off restores strict approval checks for ungraded pending topics
+  const second = newEnrollment(c, { studentId: '24020099', name: 'SV 2' });
+  second.assignments = [{ id: 'p2', lecturerId: 1, role: 'primary', assignedAt: new Date().toISOString() }];
+  second.topic = 'Đề tài chưa duyệt';
+  second.topicReview = { status: 'pending', version: 1, updatedAt: new Date().toISOString(), source: null, approvedById: null, approvedByLecturerId: null, approvedByName: null, approvedAssignmentId: null, approvedAt: null };
+  second.versions.push({ ...currentVersion(second), id: 'v-sub-2', number: 2, state: 'submitted', objectKey: 'fake/2.pdf', filename: '2.pdf', size: 10, slidesUrl: 'https://drive.google.com/file/d/s/view', demoUrl: 'https://drive.google.com/file/d/d/view', submittedAt: new Date().toISOString(), topicVersion: 1 });
+  await commit(await snapshot(), 1, 'admin.test.second_pending', { enrollments: [second] });
   await settings({ allowSubmitWithoutTopicApproval: false });
-  assert.equal(enrollmentView(await snapshot(), c, await fresh(), alpha).topicPermissions?.canGradeSubmitted, false);
+  assert.equal(enrollmentView(await snapshot(), c, getEnrollment(await snapshot(), second.id), alpha).topicPermissions?.canGradeSubmitted, false);
+});
+
+test('advisor grading 0 on unsubmitted work does not auto-approve a pending topic', async () => {
+  await action(sv, 'topic', 'Chưa nộp bài');
+  await mark(0, 'Sinh viên không nộp bài');
+  assert.equal((await fresh()).topicReview?.status, 'pending');
 });

@@ -1005,6 +1005,10 @@ test('campaign toggle allows project students to submit and lecturers to grade w
   await lecSession.page.getByRole('button',{name:'Lưu điểm',exact:true}).click();
   await expect(lecSession.page.getByText('Đã lưu điểm về Khoa.',{exact:false})).toBeVisible();
 
+  // After GVHD grades a valid submission, the pending topic is automatically approved
+  await lecSession.page.goto(`/#/campaigns/${c.campaignId}?tab=students&classId=${c.id}`);
+  await expect(lecSession.page.getByRole('row').filter({hasText:'24020001'}).getByText('Đã duyệt',{exact:true})).toBeVisible();
+
   expect([...adminSession.errors,...svSession.errors,...lecSession.errors]).toEqual([]);
  }finally{
   // Restore default strict setting in fixture

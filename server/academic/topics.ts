@@ -29,12 +29,16 @@ export function approveTopic(s: Snapshot, c: AcademicClass, e: CourseEnrollment,
   const lecturer = lecturerFor(s, actor)!;
   e.topicReview = { ...(e.topicReview || emptyTopicReview()), status: 'approved', source: 'advisor', approvedById: actor.id, approvedByLecturerId: lecturer.id, approvedByName: lecturer.name, approvedAssignmentId: e.assignments.find(a => a.role === 'primary' && a.lecturerId === lecturer.id)!.id, approvedAt: now(), updatedAt: now() };
   const close = Date.parse(c.settings.submissionCloseAt), gradingClose = Date.parse(c.settings.gradingCloseAt);
-  if (Number.isFinite(close) && Date.now() > close && Number.isFinite(gradingClose) && Date.now() <= gradingClose) e.topicSubmissionUntil = c.settings.gradingCloseAt;
+  if (!hasGrade(e) && !e.submissionLockedAt && !e.lockedAt && Number.isFinite(close) && Date.now() > close && Number.isFinite(gradingClose) && Date.now() <= gradingClose) e.topicSubmissionUntil = c.settings.gradingCloseAt;
 }
 export function editTopic(s: Snapshot, c: AcademicClass, e: CourseEnrollment, actor: AuthenticatedUser, input: any, approveOnly = false) {
   if (course(c).group !== 'project') fail(422, 'WRONG_COURSE', 'Đề tài thuộc nhóm Thực hành nghiên cứu.');
+  if (approveOnly) {
+    if (e.lockedAt) fail(409, 'GRADE_LOCKED', 'Điểm đã khóa.');
+    approveTopic(s, c, e, actor);
+    return;
+  }
   if (hasGrade(e) || e.lockedAt || e.submissionLockedAt) fail(409, 'SUBMISSION_LOCKED', 'Đã bắt đầu chấm; cần Khoa mở lại bài.');
-  if (approveOnly) { approveTopic(s, c, e, actor); return; }
   const primary = isPrimaryAdvisor(s, e, actor);
   const owner = actor.role === 'student' && actor.email === e.email;
   if (!owner && !primary && actor.role !== 'admin') fail(403, 'TOPIC_EDIT_DENIED', 'Chỉ sinh viên, GVHD chính hoặc Khoa được chỉnh đề tài.');
@@ -72,7 +76,7 @@ export function topicPermissions(s: Snapshot, c: AcademicClass, e: CourseEnrollm
     : '';
   return {
     canEdit: writable && unlocked && (primary ? advisorTopicWindow(c) : (owner || actor.role === 'admin') && studentWindow),
-    canApprove: writable && unlocked && primary && advisorTopicWindow(c) && !!e.topic.trim() && e.topicReview?.status === 'pending',
+    canApprove: writable && !e.lockedAt && primary && advisorTopicWindow(c) && !!e.topic.trim() && e.topicReview?.status === 'pending',
     canSubmit: owner && !reason,
     submissionBlockReason: reason,
     requiresResubmission: topicNeedsResubmission(e),
