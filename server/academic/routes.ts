@@ -19,7 +19,7 @@ import { legacyPreview, applyLegacy, hasUnmappedLegacyInternship } from './legac
 import { internshipAction, autoInternshipAdvisors } from './internship';
 import { chatMessages, sendChat, chatThread, retractChat } from './chat';
 import { COURSE_CATALOG } from '../../src/shared/academic';
-import { announce, announcementPreview, announcementRecipients, applyAnnouncementPreview, answerQuestion, askQuestion, classQuestions } from './communications';
+import { announce, announcementPreview, announcementRecipients, applyAnnouncementPreview, answerQuestion, askQuestion, campaignNotifications, classQuestions, deleteCampaignNotifications } from './communications';
 import { cancelAdvisorChange, requestAdvisorChange, reviewAdvisorChange, bulkReviewAdvisorChanges } from './advisorChange';
 import * as campaigns from './campaigns';
 import { campaignExport, campaignBulkLock, campaignAutoAdvisors } from './campaignExports';
@@ -79,6 +79,8 @@ academicRoute('get', '/api/campaigns/:campaignId/exports/:dataset.xlsx', async (
 academicRoute('get', '/api/campaigns/:campaignId/questions', req => classQuestions(req.user, req.params.campaignId));
 academicRoute('post', '/api/campaigns/:campaignId/questions', req => askQuestion(req.user, req.params.campaignId, req.body.question));
 academicRoute('put', '/api/admin/campaigns/:campaignId/questions/:questionId', req => answerQuestion(req.user, req.params.campaignId, req.params.questionId, req.body));
+academicRoute('get', '/api/admin/campaigns/:campaignId/notifications', req => campaignNotifications(req.user, req.params.campaignId, req.query));
+academicRoute('delete', '/api/admin/campaigns/:campaignId/notifications', req => deleteCampaignNotifications(req.user, req.params.campaignId, req.body));
 academicRoute('get', '/api/admin/campaigns/:campaignId/announcements/recipients', req => announcementRecipients(req.user, req.params.campaignId, { classId: req.query.classId ? String(req.query.classId) : undefined, courseCode: req.query.courseCode ? String(req.query.courseCode) : undefined }));
 academicRoute('post', '/api/admin/campaigns/:campaignId/announcements', req => announce(req.user, req.params.campaignId, req.body));
 academicRoute('post', '/api/admin/campaigns/:campaignId/announcements/preview', req => announcementPreview(req.user, req.params.campaignId, req.body));

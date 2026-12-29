@@ -1860,7 +1860,7 @@ adminRouter.delete('/api/admin/notifications/queued', requireAuth, requireAdmin,
     res.json({ success: true, deleted: Number(result.rowsAffected || 0) });
   });
 adminRouter.delete('/api/admin/notifications', requireAuth, requireAdmin, async (req: any, res: any) => {
-    const rawIds = Array.isArray(req.body?.notification_ids) ? req.body.notification_ids : [];
+    const rawIds = Array.isArray(req.body?.notification_ids) ? req.body.notification_ids : Array.isArray(req.body?.ids) ? req.body.ids : [];
     const notificationIds = rawIds.map((id: any) => Number(id)).filter((id: number) => Number.isFinite(id) && id > 0);
     const status = String(req.body?.status || '').trim();
     if (notificationIds.length > 0) {

@@ -13,7 +13,7 @@ import { newEnrollment } from '../../server/academic/domain';
 import { commit, snapshot } from '../../server/academic/store';
 import { deliverAcademicOutbox, queueAcademicReminders } from '../../server/academic/outbox';
 import { submitBundle } from '../../server/academic/submissions';
-import { announcementPreview, announcementRecipients, applyAnnouncementPreview } from '../../server/academic/communications';
+import { announcementPreview, announcementRecipients, applyAnnouncementPreview, campaignNotifications, deleteCampaignNotifications } from '../../server/academic/communications';
 
 const admin: AuthenticatedUser = { id: 1, email: 'admin@vnu.edu.vn', name: 'Khoa', role: 'admin' };
 const alpha: AuthenticatedUser = { id: 2, email: 'alpha@vnu.edu.vn', name: 'TS. Alpha', role: 'lecturer' };
@@ -226,4 +226,16 @@ test('announcements support lecturers-only and single/custom individual recipien
     announcementPreview(admin, campaignId, { subject: 'A', body: 'B', deliveryMode: 'website_only', audience: 'custom', recipientEmails: ['stranger@vnu.edu.vn'] }),
     (err: any) => err.code === 'INVALID_RECIPIENT'
   );
+
+  // Campaign notifications listing returns scoped rows with counts & supports deletion
+  const listed = await campaignNotifications(admin, campaignId, { q: 'Nhắc cá nhân' });
+  assert.equal(listed.total, 1);
+  assert.equal(listed.counts.website_only, 1);
+  assert.equal(listed.items[0].recipient_email, 'alpha@vnu.edu.vn');
+  assert.equal(listed.items[0].recipient_name, 'TS. Alpha');
+
+  const del = await deleteCampaignNotifications(admin, campaignId, { ids: [listed.items[0].id] });
+  assert.equal(del.deleted, 1);
+  const afterDel = await campaignNotifications(admin, campaignId);
+  assert.equal(afterDel.total, 0);
 });

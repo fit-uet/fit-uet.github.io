@@ -3,9 +3,11 @@ import { randomUUID, createHash } from 'node:crypto';
 import { db } from '../db';
 import type { AuthenticatedUser } from '../types';
 import { getClass, normalized, now, requireAdmin, requireRead, text } from './domain';
-import { commit, fail, readPreview, savePreview, snapshot, type AcademicEvent, type Snapshot } from './store';
+import { commit, fail, metadataSnapshot, readPreview, savePreview, snapshot, type AcademicEvent, type Snapshot } from './store';
 import { campaignClasses, requireCampaign } from './campaigns';
 import { readCommunicationContext } from './reads';
+import { invalidateUnreadCountsCache } from '../services/unread';
+import { invalidateMyNotificationsCache } from '../services/myNotifications';
 const legacyQuestionRevision = (q: any) => createHash('sha256').update(`${q.answer || ''}\n${q.answered_at || ''}`).digest().readUInt32BE(0);
 
 function context(s: Snapshot, target: string, actor: AuthenticatedUser, writing = false) {
@@ -195,4 +197,125 @@ export async function applyAnnouncementPreview(actor: AuthenticatedUser, id: str
   if (audience(current) !== audience(p.payload.events)) fail(409, 'STALE_PREVIEW', 'Người nhận đã thay đổi; cần xem trước lại.');
   const result = { created: p.payload.events.length };
   await commit(s, actor.id, 'admin.campaign.announce', { events: p.payload.events, previewId: id, previewResult: result }); return result;
+}
+export async function campaignNotifications(
+  actor: AuthenticatedUser,
+  target: string,
+  query: { page?: unknown; limit?: unknown; status?: unknown; type?: unknown; q?: unknown } = {}
+) {
+  requireAdmin(actor);
+  const s = await metadataSnapshot();
+  const { p, classes } = context(s, target, actor, false);
+  const classIds = classes.map(c => c.id);
+  const classJson = JSON.stringify(classIds);
+  const page = Math.max(1, Number(query.page) || 1);
+  const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
+  const offset = (page - 1) * limit;
+  const status = text(query.status);
+  const type = text(query.type);
+  const q = text(query.q);
+
+  const scopeSql = p.legacy
+    ? `(n.academic_campaign_id = ? OR n.academic_class_id IN (SELECT value FROM json_each(?)) OR n.academic_class_id IS NULL)`
+    : `(n.academic_campaign_id = ? OR n.academic_class_id IN (SELECT value FROM json_each(?)))`;
+  const scopeArgs: any[] = [p.id, classJson];
+
+  const conditions = [scopeSql];
+  const args: any[] = [...scopeArgs];
+  if (status && ['queued', 'sent', 'website_only', 'failed'].includes(status)) {
+    conditions.push('n.status = ?');
+    args.push(status);
+  }
+  if (type) {
+    conditions.push('n.type = ?');
+    args.push(type);
+  }
+  if (q) {
+    conditions.push('(n.recipient_email LIKE ? OR n.subject LIKE ? OR n.body LIKE ? OR COALESCE(u.name,\'\') LIKE ? OR COALESCE(u.student_id,\'\') LIKE ?)');
+    const like = `%${q}%`;
+    args.push(like, like, like, like, like);
+  }
+  const whereSql = conditions.join(' AND ');
+
+  const [countsRes, totalRes, itemsRes] = await Promise.all([
+    db.execute({
+      sql: `SELECT n.status, COUNT(*) as count FROM notifications n WHERE ${scopeSql} GROUP BY n.status`,
+      args: scopeArgs,
+    }),
+    db.execute({
+      sql: `SELECT COUNT(*) as count FROM notifications n LEFT JOIN users u ON u.id = n.user_id WHERE ${whereSql}`,
+      args,
+    }),
+    db.execute({
+      sql: `SELECT n.id, n.user_id, n.recipient_email, n.type, n.subject, n.body, n.status, n.error, n.created_at, n.sent_at, n.read_at,
+                   n.academic_class_id, n.academic_campaign_id, u.name as user_name, u.student_id
+            FROM notifications n
+            LEFT JOIN users u ON u.id = n.user_id
+            WHERE ${whereSql}
+            ORDER BY n.created_at DESC, n.id DESC
+            LIMIT ? OFFSET ?`,
+      args: [...args, limit, offset],
+    }),
+  ]);
+
+  const counts = { total: 0, queued: 0, sent: 0, website_only: 0, failed: 0 };
+  for (const row of countsRes.rows as any[]) {
+    const st = String(row.status || '');
+    const c = Number(row.count || 0);
+    counts.total += c;
+    if (st === 'queued' || st === 'sent' || st === 'website_only' || st === 'failed') counts[st] = c;
+  }
+
+  const lecturerByEmail = new Map(s.lecturers.map(l => [normalized(l.email), l.name]));
+  const total = Number((totalRes.rows[0] as any)?.count || 0);
+  const items = (itemsRes.rows as any[]).map(r => ({
+    ...r,
+    recipient_name: r.user_name || lecturerByEmail.get(normalized(r.recipient_email)) || '',
+  }));
+
+  return {
+    items,
+    total,
+    page,
+    limit,
+    totalPages: Math.max(1, Math.ceil(total / limit)),
+    counts,
+  };
+}
+export async function deleteCampaignNotifications(
+  actor: AuthenticatedUser,
+  target: string,
+  input: { ids?: unknown; status?: unknown } = {}
+) {
+  requireAdmin(actor);
+  const s = await metadataSnapshot();
+  const { p, classes } = context(s, target, actor, false);
+  const classJson = JSON.stringify(classes.map(c => c.id));
+  const scopeSql = p.legacy
+    ? `(academic_campaign_id = ? OR academic_class_id IN (SELECT value FROM json_each(?)) OR academic_class_id IS NULL)`
+    : `(academic_campaign_id = ? OR academic_class_id IN (SELECT value FROM json_each(?)))`;
+  const rawIds = Array.isArray(input.ids) ? input.ids : [];
+  const ids = rawIds.map(v => Number(v)).filter(n => Number.isInteger(n) && n > 0);
+  const status = text(input.status);
+  let deleted = 0;
+  if (ids.length) {
+    const res = await db.execute({
+      sql: `DELETE FROM notifications WHERE id IN (SELECT value FROM json_each(?)) AND ${scopeSql}`,
+      args: [JSON.stringify(ids), p.id, classJson],
+    });
+    deleted = Number(res.rowsAffected || 0);
+  } else if (status && ['queued', 'sent', 'website_only', 'failed'].includes(status)) {
+    const res = await db.execute({
+      sql: `DELETE FROM notifications WHERE status = ? AND ${scopeSql}`,
+      args: [status, p.id, classJson],
+    });
+    deleted = Number(res.rowsAffected || 0);
+  } else {
+    fail(422, 'INVALID_DELETE', 'Cần chọn thông báo hoặc trạng thái cần xóa.');
+  }
+  if (deleted > 0) {
+    invalidateUnreadCountsCache();
+    invalidateMyNotificationsCache();
+  }
+  return { deleted };
 }

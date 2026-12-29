@@ -1189,6 +1189,16 @@ test('admin controls automatic notifications in popup dialog and sends targeted 
   await page.getByRole('button',{name:'Xác nhận gửi thông báo',exact:true}).click();
   await expect(page.getByText('Đã tạo thông báo thành công cho 1 người nhận.',{exact:true})).toBeVisible();
 
+  // Notification history table on the same tab shows the newly created notification, expands body, and allows deletion
+  const history=page.locator('section[aria-label="Danh sách thông báo đã tạo"]');
+  await expect(history).toBeVisible();
+  const row=history.locator('tbody tr').filter({hasText:'Nhắc riêng một giảng viên'}).first();
+  await expect(row).toBeVisible();
+  await row.getByRole('button',{name:/Nhắc riêng một giảng viên/}).click();
+  await expect(row).toContainText('Nội dung gửi riêng cho TS. Alpha.');
+  await row.getByRole('button',{name:'Xóa thông báo',exact:true}).click();
+  await expect(history.locator('tbody tr').filter({hasText:'Nhắc riêng một giảng viên'})).toHaveCount(0);
+
   expect(errors).toEqual([]);
  }finally{
   const meta=await(await context.request.get(`${previewOrigin}/api/campaigns/${c.campaignId}`,{headers})).json();
