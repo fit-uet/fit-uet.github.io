@@ -209,7 +209,7 @@ export function CampaignSettingsPanel({ token, c, run, busy }: { token: string; 
             </label>
             <button
               type="button"
-              onClick={() => layout?.editQuery({ tab: 'announcements' })}
+              onClick={() => layout?.editQuery({ tab: 'announcements', panel: 'auto-notifications' })}
               className="text-xs font-semibold text-[#034ea1] hover:underline cursor-pointer"
             >
               Cấu hình chi tiết thông báo &amp; email tự động →

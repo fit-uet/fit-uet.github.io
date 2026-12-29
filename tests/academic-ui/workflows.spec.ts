@@ -1143,29 +1143,52 @@ test('lecturer distinguishes advising vs reviewing roles with quick filter pills
  }
 });
 
-test('admin controls automatic notifications and email delivery modes from Announcements tab',async({browser})=>{
+test('admin controls automatic notifications in popup dialog and sends targeted announcements to individuals or lecturers',async({browser})=>{
  const {page,context,classes,token,errors}=await session(browser,'admin');
  const c=classes.find(x=>x.courseCode==='INT3132')!,headers={Authorization:'Bearer '+token};
  const before=(await(await context.request.get(`${previewOrigin}/api/campaigns/${c.campaignId}`,{headers})).json()).campaign.settings.autoNotifications;
  try{
   await page.goto(`/#/campaigns/${c.campaignId}?tab=announcements`);
-  const panel=page.locator('section[aria-label="Thông báo và email tự động"]');
-  await expect(panel).toBeVisible();
+  // Composer is immediately visible while auto-notification popup is closed by default
+  await expect(page.getByRole('heading',{name:'Soạn thông báo nhóm môn',exact:true})).toBeVisible();
+  await expect(page.getByRole('dialog',{name:'Thông báo và email tự động',exact:true})).toHaveCount(0);
 
-  const gradingGroup=panel.getByRole('radiogroup',{name:'Nhắc hạn chấm điểm',exact:true});
+  // Open auto-notifications popup, toggle modes, save and verify persistence via deep-link panel param
+  await page.getByRole('button',{name:/Thông báo tự động/}).click();
+  const dialog=page.getByRole('dialog',{name:'Thông báo và email tự động',exact:true});
+  await expect(dialog).toBeVisible();
+
+  const gradingGroup=dialog.getByRole('radiogroup',{name:'Nhắc hạn chấm điểm',exact:true});
   await expect(gradingGroup.getByRole('radio',{name:'Tắt',exact:true})).toHaveAttribute('aria-checked','true');
-
   await gradingGroup.getByRole('radio',{name:'Chỉ Web',exact:true}).click();
-  const evalGroup=panel.getByRole('radiogroup',{name:'Hoàn tất đánh giá',exact:true});
+  const evalGroup=dialog.getByRole('radiogroup',{name:'Hoàn tất đánh giá',exact:true});
   await evalGroup.getByRole('radio',{name:'Chỉ Web',exact:true}).click();
 
-  await panel.getByRole('button',{name:'Lưu cấu hình tự động',exact:true}).click();
+  await dialog.getByRole('button',{name:'Lưu cấu hình tự động',exact:true}).click();
   await expect(page.locator('[data-toast-variant="success"]').filter({hasText:'Đã lưu cấu hình thông báo tự động.'})).toBeVisible();
+  await dialog.getByRole('button',{name:'Đóng',exact:true}).click();
+  await expect(dialog).toHaveCount(0);
 
-  await page.reload();
-  const reloadedPanel=page.locator('section[aria-label="Thông báo và email tự động"]');
-  await expect(reloadedPanel.getByRole('radiogroup',{name:'Nhắc hạn chấm điểm',exact:true}).getByRole('radio',{name:'Chỉ Web',exact:true})).toHaveAttribute('aria-checked','true');
-  await expect(reloadedPanel.getByRole('radiogroup',{name:'Hoàn tất đánh giá',exact:true}).getByRole('radio',{name:'Chỉ Web',exact:true})).toHaveAttribute('aria-checked','true');
+  await page.goto(`/#/campaigns/${c.campaignId}?tab=announcements&panel=auto-notifications`);
+  const reopened=page.getByRole('dialog',{name:'Thông báo và email tự động',exact:true});
+  await expect(reopened).toBeVisible();
+  await expect(reopened.getByRole('radiogroup',{name:'Nhắc hạn chấm điểm',exact:true}).getByRole('radio',{name:'Chỉ Web',exact:true})).toHaveAttribute('aria-checked','true');
+  await expect(reopened.getByRole('radiogroup',{name:'Hoàn tất đánh giá',exact:true}).getByRole('radio',{name:'Chỉ Web',exact:true})).toHaveAttribute('aria-checked','true');
+  await reopened.getByRole('button',{name:'Đóng',exact:true}).click();
+  await expect(reopened).toHaveCount(0);
+
+  // Send targeted announcement to a single specific lecturer via "Cá nhân cụ thể"
+  const audienceGroup=page.getByRole('radiogroup',{name:'Đối tượng nhận thông báo',exact:true});
+  await audienceGroup.getByRole('radio',{name:'Cá nhân cụ thể',exact:true}).click();
+  await page.getByLabel('Tìm sinh viên hoặc giảng viên',{exact:true}).fill('alpha');
+  await page.locator('label').filter({hasText:'alpha@vnu.edu.vn'}).click();
+  await page.getByLabel('Tiêu đề thông báo',{exact:true}).fill('Nhắc riêng một giảng viên');
+  await page.getByLabel('Nội dung thông báo',{exact:true}).fill('Nội dung gửi riêng cho TS. Alpha.');
+  await page.getByRole('button',{name:'Xem trước người nhận',exact:true}).click();
+  await expect(page.getByText('Kiểm tra trước khi gửi · 1 người nhận',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Xác nhận gửi thông báo',exact:true}).click();
+  await expect(page.getByText('Đã tạo thông báo thành công cho 1 người nhận.',{exact:true})).toBeVisible();
+
   expect(errors).toEqual([]);
  }finally{
   const meta=await(await context.request.get(`${previewOrigin}/api/campaigns/${c.campaignId}`,{headers})).json();

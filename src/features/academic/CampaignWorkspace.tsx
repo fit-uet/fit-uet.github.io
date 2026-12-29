@@ -13,7 +13,7 @@ import { EnrollmentDialog } from './EnrollmentDialog';
 import { campaignModules, campaignQuery, projectListQuery, panelForPage, recordPages, type CampaignMeta as Meta, type CampaignRecordPage as Page, type CampaignRecord, type EnrollmentPanelMode } from './campaignPresentation';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams, type NavigateOptions } from 'react-router-dom';
-import { Button, FormField, toast } from '../../shared/ui';
+import { Button, toast } from '../../shared/ui';
 import { GROUP_NAMES, type AcademicClassSummary, type EnrollmentView } from '../../shared/academic';
 import { academicApi, academicDownload, clearAcademicPdfCache } from './client';
 import { clearReportReviewCache } from '../lecturer/pages/ReportReviewPanel';
@@ -29,7 +29,6 @@ const CampaignMarkdown = lazy(() => import('./CampaignMarkdown').then(module => 
 
 const LegacyCampaignPanels = lazy(() => import('./LegacyCampaignPanels').then(module => ({ default: module.LegacyCampaignPanels })));
 const ClassAnnouncement = lazy(() => import('./ClassCommunications').then(module => ({ default: module.ClassAnnouncement })));
-const AutoNotificationSettings = lazy(() => import('./ClassCommunications').then(module => ({ default: module.AutoNotificationSettings })));
 const ClassQuestions = lazy(() => import('./ClassCommunications').then(module => ({ default: module.ClassQuestions })));
 const ClassChat = lazy(() => import('./ClassCommunications').then(module => ({ default: module.ClassChat })));
 const CampaignMigration = lazy(() => import('./CampaignMigration').then(module => ({ default: module.CampaignMigration })));
@@ -373,14 +372,19 @@ function CampaignWorkspace({ id, token, user }: { id: string; token: string; use
         </div>
       )}
       {tab === 'announcements' && admin && (
-        <div className="max-w-5xl mx-auto space-y-6">
-          <AutoNotificationSettings token={token} campaign={p} onSaved={refresh} />
-          <section className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs" aria-label="Phạm vi thông báo">
-            <FormField label="Gửi tới học phần"><select className={academicInput} value={query.get('courseCode')||''} onChange={e=>editQuery({courseCode:e.target.value,classId:''})}><option value="">Toàn nhóm môn</option>{[...new Set(data.classes.map(c=>c.courseCode))].map(code=><option key={code} value={code}>{code}</option>)}</select></FormField>
-            <FormField label="Gửi tới lớp"><select className={academicInput} value={query.get('classId')||''} onChange={e=>editQuery({classId:e.target.value})}><option value="">Tất cả lớp trong phạm vi</option>{data.classes.filter(c=>!query.get('courseCode')||c.courseCode===query.get('courseCode')).map(c=><option key={c.id} value={c.id}>{c.code}</option>)}</select></FormField>
-          </section>
-          <ClassAnnouncement key={`${id}:${query.get('classId')}:${query.get('courseCode')}`} token={token} c={synthetic} filters={{ ...(query.get('classId') ? { classId: query.get('classId')! } : {}), ...(query.get('courseCode') ? { courseCode: query.get('courseCode')! } : {}) }} scopeLabel={chosenClass?.code || query.get('courseCode') || 'Toàn nhóm môn trong học kỳ'} />
-        </div>
+        <ClassAnnouncement
+          key={id}
+          token={token}
+          c={synthetic}
+          campaign={p}
+          classes={data.classes}
+          filters={{ ...(query.get('classId') ? { classId: query.get('classId')! } : {}), ...(query.get('courseCode') ? { courseCode: query.get('courseCode')! } : {}) }}
+          scopeLabel={chosenClass?.code || query.get('courseCode') || 'Toàn nhóm môn trong học kỳ'}
+          onScopeChange={patch => editQuery(patch)}
+          autoOpenSettings={query.get('panel') === 'auto-notifications'}
+          onCloseAutoSettings={() => { if (query.get('panel') === 'auto-notifications') editQuery({ panel: '' }, { replace: true }); }}
+          onCampaignSaved={refresh}
+        />
       )}
       {tab === 'chat' && !legacyPanel && chat && <ClassChat token={token} user={actor} data={{ class: synthetic, enrollments: chat.enrollments, lecturers: data.lecturers }} />}
       {student && p.group === 'internship' && data.classes.some(c => c.canJoin) && <section className="bg-white border rounded-xl p-5 space-y-3"><h3 className="font-semibold">Tham gia lớp Thực tập</h3>{data.classes.filter(c => c.canJoin).map(c => <Button key={c.id} disabled={busy} onClick={() => run(() => academicApi(token, `/api/classes/${c.id}/enrollments/join`, 'POST'), `Đã tham gia lớp ${c.code}.`)}>Tham gia {c.code}</Button>)}</section>}

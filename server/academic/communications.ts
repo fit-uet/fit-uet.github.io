@@ -2,7 +2,7 @@ import { GROUP_NAMES } from '../../src/shared/academic';
 import { randomUUID, createHash } from 'node:crypto';
 import { db } from '../db';
 import type { AuthenticatedUser } from '../types';
-import { getClass, now, requireAdmin, requireRead, text } from './domain';
+import { getClass, normalized, now, requireAdmin, requireRead, text } from './domain';
 import { commit, fail, readPreview, savePreview, snapshot, type AcademicEvent, type Snapshot } from './store';
 import { campaignClasses, requireCampaign } from './campaigns';
 import { readCommunicationContext } from './reads';
@@ -46,23 +46,122 @@ export async function answerQuestion(actor: AuthenticatedUser, target: string, i
   const result = await db.execute({ sql: `UPDATE academic_questions SET answer=?,answered_at=?,revision=revision+1 WHERE id=? AND class_id IN (SELECT value FROM json_each(?)) AND revision=? AND (SELECT revision FROM academic_meta WHERE id=1)=?`, args: [answer, now(), id, ids, input.expectedRevision, s.revision] });
   if (!result.rowsAffected) fail(409, 'STALE_QUESTION', 'Câu hỏi/nhóm môn đã thay đổi, vui lòng tải lại.'); return { answered: true };
 }
-function announcementPlan(s: Snapshot, actor: AuthenticatedUser, target: string, input: any) {
-  requireAdmin(actor); const { p, classes } = context(s, target, actor, true);
-  const subject = text(input.subject), body = text(input.body);
-  if (!subject || subject.length > 300 || !body || body.length > 10000 || !['website_only', 'website_and_email'].includes(input.deliveryMode)) fail(422, 'INVALID_ANNOUNCEMENT', 'Cần tiêu đề, nội dung và phương thức gửi hợp lệ.');
-  const allowedIds = s.campaigns?.some(p => p.id === target) ? classes.filter(c => (!input.classId || c.id === input.classId) && (!input.courseCode || c.courseCode === input.courseCode)).map(c => c.id) : [target];
-  if (input.classId && !classes.some(c => c.id === input.classId) || input.courseCode && !classes.some(c => c.courseCode === input.courseCode)) fail(422, 'INVALID_CAMPAIGN_FILTER', 'Lớp/học phần không thuộc nhóm môn.');
+function announcementScope(s: Snapshot, actor: AuthenticatedUser, target: string, filter: { classId?: string; courseCode?: string }, writing: boolean) {
+  requireAdmin(actor);
+  const { p, classes } = context(s, target, actor, writing);
+  const allowedIds = s.campaigns?.some(item => item.id === target)
+    ? classes.filter(c => (!filter.classId || c.id === filter.classId) && (!filter.courseCode || c.courseCode === filter.courseCode)).map(c => c.id)
+    : [target];
+  if (filter.classId && !classes.some(c => c.id === filter.classId) || filter.courseCode && !classes.some(c => c.courseCode === filter.courseCode)) {
+    fail(422, 'INVALID_CAMPAIGN_FILTER', 'Lớp/học phần không thuộc nhóm môn.');
+  }
   const allowedSet = new Set(allowedIds);
   const enrollments = s.enrollments.filter(e => allowedSet.has(e.classId) && e.status !== 'withdrawn');
+  const classCodeById = new Map(classes.map(c => [c.id, c.code]));
+  return { p, classes, allowedIds, enrollments, classCodeById };
+}
+export async function announcementRecipients(actor: AuthenticatedUser, target: string, query: { classId?: string; courseCode?: string } = {}) {
+  const s = await snapshot({ includeLegacy: !target.endsWith(':project') });
+  const { enrollments, classCodeById } = announcementScope(s, actor, target, query, false);
+  const lecturerById = new Map(s.lecturers.map(l => [l.id, l]));
+  const lecturerMap = new Map<string, { email: string; name: string; role: 'lecturer'; workUnit: string; roles: Set<string>; count: number }>();
+  const studentMap = new Map<string, { email: string; name: string; studentId: string; role: 'student'; classCodes: Set<string> }>();
+  const roleLabel = (role: string) => role === 'primary' ? 'GVHD' : role === 'co' ? 'Đồng HD' : 'GVNX';
+
+  for (const e of enrollments) {
+    const studentKey = normalized(e.email);
+    if (studentKey) {
+      let st = studentMap.get(studentKey);
+      if (!st) {
+        st = { email: e.email, name: e.name, studentId: e.studentId, role: 'student', classCodes: new Set() };
+        studentMap.set(studentKey, st);
+      }
+      const code = classCodeById.get(e.classId);
+      if (code) st.classCodes.add(code);
+    }
+    const seenLecturerInRow = new Set<string>();
+    for (const a of e.assignments) {
+      const l = lecturerById.get(a.lecturerId);
+      if (!l?.email) continue;
+      const key = normalized(l.email);
+      let entry = lecturerMap.get(key);
+      if (!entry) {
+        entry = { email: l.email, name: l.name, role: 'lecturer', workUnit: l.work_unit || '', roles: new Set(), count: 0 };
+        lecturerMap.set(key, entry);
+      }
+      entry.roles.add(roleLabel(a.role));
+      if (!seenLecturerInRow.has(key)) {
+        seenLecturerInRow.add(key);
+        entry.count++;
+      }
+    }
+  }
+
+  return {
+    lecturers: [...lecturerMap.values()]
+      .map(l => ({ email: l.email, name: l.name, role: l.role, workUnit: l.workUnit, roles: [...l.roles], count: l.count }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'vi')),
+    students: [...studentMap.values()]
+      .map(st => ({ email: st.email, name: st.name, studentId: st.studentId, role: st.role, classCodes: [...st.classCodes].sort() }))
+      .sort((a, b) => a.studentId.localeCompare(b.studentId)),
+  };
+}
+function announcementPlan(s: Snapshot, actor: AuthenticatedUser, target: string, input: any) {
+  const { p, allowedIds, enrollments } = announcementScope(s, actor, target, { classId: input.classId, courseCode: input.courseCode }, true);
+  const subject = text(input.subject), body = text(input.body);
+  if (!subject || subject.length > 300 || !body || body.length > 10000 || !['website_only', 'website_and_email'].includes(input.deliveryMode)) fail(422, 'INVALID_ANNOUNCEMENT', 'Cần tiêu đề, nội dung và phương thức gửi hợp lệ.');
+  const audience = input.audience === undefined ? (input.includeLecturers ? 'all' : 'students') : String(input.audience);
+  if (!['students', 'lecturers', 'all', 'custom'].includes(audience)) fail(422, 'INVALID_AUDIENCE', 'Đối tượng nhận thông báo không hợp lệ.');
+
   const lecturerEmailById = new Map(s.lecturers.map(l => [l.id, l.email]));
   const events: AcademicEvent[] = []; const seen = new Set<string>(); const operation = randomUUID();
   const semesterName = s.semesters.find(x => x.id === p.semesterId)?.name;
-  for (const e of enrollments) {
-    const emails = [e.email, ...(input.includeLecturers ? e.assignments.map(a => lecturerEmailById.get(a.lecturerId)).filter(Boolean) : [])];
-    for (const email of emails) {
-      if (seen.has(email)) continue; seen.add(email);
-      events.push({ id: `${operation}:${email}`, email, userId: null, classId: e.classId, campaignId: p.id, audienceClassIds: allowedIds, type: 'course_announcement', subject: `[${GROUP_NAMES[p.group]}] ${subject}`, body: `${semesterName}\n\n${body}`, deliveryMode: input.deliveryMode, forceImmediate: input.deliveryMode === 'website_and_email' });
+  const pushEvent = (email: string, classId: string) => {
+    const key = normalized(email);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    events.push({
+      id: `${operation}:${email}`,
+      email,
+      userId: null,
+      classId,
+      campaignId: p.id,
+      audienceClassIds: allowedIds,
+      type: 'course_announcement',
+      subject: `[${GROUP_NAMES[p.group]}] ${subject}`,
+      body: `${semesterName}\n\n${body}`,
+      deliveryMode: input.deliveryMode,
+      forceImmediate: input.deliveryMode === 'website_and_email',
+    });
+  };
+
+  if (audience === 'custom') {
+    const requested = Array.isArray(input.recipientEmails) ? input.recipientEmails.map((v: unknown) => text(v)).filter(Boolean) : [];
+    if (!requested.length) fail(422, 'RECIPIENTS_REQUIRED', 'Cần chọn ít nhất một sinh viên hoặc giảng viên nhận thông báo.');
+    const eligible = new Map<string, { email: string; classId: string }>();
+    for (const e of enrollments) {
+      const sKey = normalized(e.email);
+      if (sKey && !eligible.has(sKey)) eligible.set(sKey, { email: e.email, classId: e.classId });
+      for (const a of e.assignments) {
+        const lEmail = lecturerEmailById.get(a.lecturerId);
+        const lKey = normalized(lEmail);
+        if (lEmail && lKey && !eligible.has(lKey)) eligible.set(lKey, { email: lEmail, classId: e.classId });
+      }
     }
+    for (const rawEmail of requested) {
+      const match = eligible.get(normalized(rawEmail));
+      if (!match) fail(422, 'INVALID_RECIPIENT', `Người nhận ${rawEmail} không thuộc phạm vi nhóm môn đang chọn.`);
+      pushEvent(match.email, match.classId);
+    }
+    return events;
+  }
+
+  for (const e of enrollments) {
+    const emails = [
+      ...(audience === 'students' || audience === 'all' ? [e.email] : []),
+      ...(audience === 'lecturers' || audience === 'all' ? e.assignments.map(a => lecturerEmailById.get(a.lecturerId)).filter(Boolean) as string[] : []),
+    ];
+    for (const email of emails) pushEvent(email, e.classId);
   }
   return events;
 }
@@ -73,12 +172,16 @@ export async function announce(actor: AuthenticatedUser, target: string, input: 
 export async function announcementPreview(actor: AuthenticatedUser, target: string, input: any) {
   const s = await snapshot({ includeLegacy: !target.endsWith(':project') }); const events = announcementPlan(s, actor, target, input);
   const preview = await savePreview(actor.id, 'campaign-announcement', s, { target, input, events });
-  const lecturerByEmail = new Map(s.lecturers.map(l => [l.email, l]));
+  const lecturerByEmail = new Map(s.lecturers.map(l => [normalized(l.email), l]));
   const enrollmentByEmail = new Map<string, typeof s.enrollments[number]>();
-  for (const e of s.enrollments) if (!enrollmentByEmail.has(e.email)) enrollmentByEmail.set(e.email, e);
+  for (const e of s.enrollments) {
+    const k = normalized(e.email);
+    if (!enrollmentByEmail.has(k)) enrollmentByEmail.set(k, e);
+  }
   return { ...preview, subject: text(input.subject), body: text(input.body), deliveryMode: input.deliveryMode, recipients: events.map(event => {
-    const lecturer = lecturerByEmail.get(event.email);
-    const enrollment = enrollmentByEmail.get(event.email);
+    const k = normalized(event.email);
+    const lecturer = lecturerByEmail.get(k);
+    const enrollment = enrollmentByEmail.get(k);
     return { email: event.email, name: lecturer?.name || enrollment?.name || event.email, role: lecturer ? 'lecturer' : 'student' };
   }) };
 }

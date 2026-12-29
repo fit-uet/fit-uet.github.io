@@ -13,6 +13,7 @@ import { newEnrollment } from '../../server/academic/domain';
 import { commit, snapshot } from '../../server/academic/store';
 import { deliverAcademicOutbox, queueAcademicReminders } from '../../server/academic/outbox';
 import { submitBundle } from '../../server/academic/submissions';
+import { announcementPreview, announcementRecipients, applyAnnouncementPreview } from '../../server/academic/communications';
 
 const admin: AuthenticatedUser = { id: 1, email: 'admin@vnu.edu.vn', name: 'Khoa', role: 'admin' };
 const alpha: AuthenticatedUser = { id: 2, email: 'alpha@vnu.edu.vn', name: 'TS. Alpha', role: 'lecturer' };
@@ -179,4 +180,50 @@ test('event-driven auto-notifications honor off, website_only, and website_and_e
     settings: { autoNotifications: { evaluationComplete: 'off' } },
   });
   assert.equal(offEval.settings.notifyOnCompletion, false);
+});
+
+test('announcements support lecturers-only and single/custom individual recipients within campaign scope', async () => {
+  const { campaignId } = await setupProjectCampaign();
+
+  const pool = await announcementRecipients(admin, campaignId);
+  assert.deepEqual(pool.lecturers.map(l => l.email).sort(), ['alpha@vnu.edu.vn', 'beta@vnu.edu.vn']);
+  assert.deepEqual(pool.students.map(st => st.studentId), ['24020001', '24020002']);
+
+  // Lecturers-only audience excludes students
+  const lecPreview = await announcementPreview(admin, campaignId, {
+    subject: 'Nhắc riêng giảng viên',
+    body: 'Kính gửi các thầy cô.',
+    deliveryMode: 'website_only',
+    audience: 'lecturers',
+  });
+  assert.deepEqual(lecPreview.recipients.map(r => r.email).sort(), ['alpha@vnu.edu.vn', 'beta@vnu.edu.vn']);
+  assert.ok(lecPreview.recipients.every(r => r.role === 'lecturer'));
+
+  // Custom individual recipient (1 lecturer + 1 student)
+  const customPreview = await announcementPreview(admin, campaignId, {
+    subject: 'Nhắc cá nhân',
+    body: 'Nội dung gửi riêng.',
+    deliveryMode: 'website_only',
+    audience: 'custom',
+    recipientEmails: ['alpha@vnu.edu.vn'],
+  });
+  assert.equal(customPreview.recipients.length, 1);
+  assert.equal(customPreview.recipients[0].email, 'alpha@vnu.edu.vn');
+  const applied = await applyAnnouncementPreview(admin, customPreview.id);
+  assert.equal(applied.created, 1);
+  await deliverAcademicOutbox();
+  const rows = (await db.execute("SELECT recipient_email, status FROM notifications WHERE type='course_announcement'")).rows as any[];
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].recipient_email, 'alpha@vnu.edu.vn');
+  assert.equal(rows[0].status, 'website_only');
+
+  // Empty custom recipients or out-of-scope email are rejected
+  await assert.rejects(
+    announcementPreview(admin, campaignId, { subject: 'A', body: 'B', deliveryMode: 'website_only', audience: 'custom', recipientEmails: [] }),
+    (err: any) => err.code === 'RECIPIENTS_REQUIRED'
+  );
+  await assert.rejects(
+    announcementPreview(admin, campaignId, { subject: 'A', body: 'B', deliveryMode: 'website_only', audience: 'custom', recipientEmails: ['stranger@vnu.edu.vn'] }),
+    (err: any) => err.code === 'INVALID_RECIPIENT'
+  );
 });

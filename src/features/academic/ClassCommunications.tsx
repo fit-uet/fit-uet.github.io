@@ -938,11 +938,25 @@ const MODE_OPTIONS: { value: AutoNotificationMode; label: string }[] = [
   { value: 'website_and_email', label: 'Web + Email' },
 ];
 
-export function AutoNotificationSettings({
+function normalizeSearchText(value: string) {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
+    .toLowerCase()
+    .trim();
+}
+
+export function AutoNotificationDialog({
+  open,
+  onClose,
   token,
   campaign,
   onSaved,
 }: {
+  open: boolean;
+  onClose: () => void;
   token: string;
   campaign: CampaignSummary;
   onSaved: () => Promise<void>;
@@ -957,7 +971,18 @@ export function AutoNotificationSettings({
 
   useEffect(() => {
     setDraft(JSON.parse(savedKey));
-  }, [campaign.id, campaign.revision, savedKey]);
+  }, [campaign.id, campaign.revision, savedKey, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, saving, onClose]);
+
+  if (!open) return null;
 
   const visibleGroups = AUTO_NOTIFICATION_GROUPS.map(g => ({
     ...g,
@@ -991,150 +1016,323 @@ export function AutoNotificationSettings({
   };
 
   return (
-    <section
-      className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-6 space-y-5"
-      aria-label="Thông báo và email tự động"
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-[1px] p-4"
+      onClick={e => {
+        if (e.target === e.currentTarget && !saving) onClose();
+      }}
     >
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-4 border-b border-slate-100">
-        <div className="flex items-start gap-3">
-          <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#034ea1] flex items-center justify-center shrink-0 mt-0.5">
-            <SlidersHorizontal size={18} />
-          </div>
-          <div>
-            <h3 className="font-bold text-slate-900 text-base">Thông báo &amp; Email tự động</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Kiểm soát các thông báo hệ thống tự tạo cho toàn nhóm môn. Khi tắt email hoặc tắt hẳn, các thư đang chờ trong hàng đợi của mục đó cũng được hủy ngay.
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0 text-[11px] font-medium">
-          <span className="px-2.5 py-1 rounded-full bg-blue-50 text-[#034ea1] border border-blue-100 inline-flex items-center gap-1">
-            <Mail size={12} /> Web + Email: {emailOnCount}
-          </span>
-          <span className="px-2.5 py-1 rounded-full bg-slate-50 text-slate-700 border border-slate-200">
-            Chỉ Web: {webOnlyCount}
-          </span>
-          <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
-            Đang tắt: {offCount}
-          </span>
-        </div>
-      </div>
-
-      <div className="space-y-5">
-        {visibleGroups.map(group => (
-          <div key={group.id} className="space-y-2.5">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
-              {group.id === 'schedule' ? <Clock size={14} className="text-[#034ea1]" /> : <Bell size={14} className="text-[#034ea1]" />}
-              <span>{group.title}</span>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Thông báo và email tự động"
+        className="bg-white border border-slate-200 rounded-2xl shadow-xl w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden"
+      >
+        <div className="px-6 py-4 border-b border-slate-100 flex items-start justify-between gap-3 shrink-0">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#034ea1] flex items-center justify-center shrink-0 mt-0.5">
+              <SlidersHorizontal size={18} />
             </div>
-            <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden bg-white">
-              {group.items.map(item => {
-                const value = draft[item.key];
-                return (
-                  <div
-                    key={item.key}
-                    className="px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-slate-50/60 transition-colors"
-                  >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-semibold text-slate-900">{item.label}</span>
-                        <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
-                          {item.audience}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 leading-relaxed">{item.description}</p>
-                    </div>
+            <div>
+              <h3 className="font-bold text-slate-900 text-base">Thông báo &amp; Email tự động</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Áp dụng cho toàn nhóm môn. Khi tắt email hoặc tắt hẳn, thư đang chờ trong hàng đợi của mục đó cũng được hủy ngay.
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5 mt-2 text-[11px] font-medium">
+                <span className="px-2 py-0.5 rounded-full bg-blue-50 text-[#034ea1] border border-blue-100 inline-flex items-center gap-1">
+                  <Mail size={11} /> Web + Email: {emailOnCount}
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-slate-50 text-slate-700 border border-slate-200">
+                  Chỉ Web: {webOnlyCount}
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                  Đang tắt: {offCount}
+                </span>
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Đóng cửa sổ"
+            disabled={saving}
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+          >
+            <X size={18} />
+          </button>
+        </div>
 
+        <div className="px-6 py-4 overflow-y-auto space-y-5 flex-1">
+          {visibleGroups.map(group => (
+            <div key={group.id} className="space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                {group.id === 'schedule' ? <Clock size={14} className="text-[#034ea1]" /> : <Bell size={14} className="text-[#034ea1]" />}
+                <span>{group.title}</span>
+              </div>
+              <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden bg-white">
+                {group.items.map(item => {
+                  const value = draft[item.key];
+                  return (
                     <div
-                      role="radiogroup"
-                      aria-label={item.label}
-                      className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200/80 shrink-0 self-start md:self-center"
+                      key={item.key}
+                      className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/60 transition-colors"
                     >
-                      {MODE_OPTIONS.map(opt => {
-                        const active = value === opt.value;
-                        const activeStyle =
-                          opt.value === 'website_and_email'
-                            ? 'bg-[#034ea1] text-white shadow-2xs'
-                            : opt.value === 'website_only'
-                            ? 'bg-white text-[#034ea1] ring-1 ring-[#034ea1]/25 shadow-2xs'
-                            : 'bg-slate-700 text-white shadow-2xs';
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            role="radio"
-                            aria-checked={active}
-                            disabled={readOnly}
-                            onClick={() => setDraft(prev => ({ ...prev, [item.key]: opt.value }))}
-                            className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                              active ? activeStyle : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </div>
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-semibold text-slate-900">{item.label}</span>
+                          <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                            {item.audience}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 leading-relaxed">{item.description}</p>
+                      </div>
 
-      <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100">
-        <span className="text-xs text-slate-500">
-          {isDirty ? 'Có thay đổi chưa lưu.' : 'Cấu hình đang được áp dụng.'}
-        </span>
-        <div className="flex items-center gap-2">
-          {isDirty && (
+                      <div
+                        role="radiogroup"
+                        aria-label={item.label}
+                        className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200/80 shrink-0 self-start sm:self-center"
+                      >
+                        {MODE_OPTIONS.map(opt => {
+                          const active = value === opt.value;
+                          const activeStyle =
+                            opt.value === 'website_and_email'
+                              ? 'bg-[#034ea1] text-white shadow-2xs'
+                              : opt.value === 'website_only'
+                              ? 'bg-white text-[#034ea1] ring-1 ring-[#034ea1]/25 shadow-2xs'
+                              : 'bg-slate-700 text-white shadow-2xs';
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              role="radio"
+                              aria-checked={active}
+                              disabled={readOnly}
+                              onClick={() => setDraft(prev => ({ ...prev, [item.key]: opt.value }))}
+                              className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                                active ? activeStyle : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="px-6 py-3.5 border-t border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <span className="text-xs text-slate-500">
+            {isDirty ? 'Có thay đổi chưa lưu.' : 'Cấu hình đang được áp dụng.'}
+          </span>
+          <div className="flex items-center gap-2">
+            {isDirty && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={readOnly}
+                onClick={() => setDraft(savedConfig)}
+              >
+                Khôi phục
+              </Button>
+            )}
+            <Button type="button" variant="secondary" size="sm" disabled={saving} onClick={onClose}>
+              Đóng
+            </Button>
             <Button
               type="button"
-              variant="secondary"
-              size="sm"
-              disabled={readOnly}
-              onClick={() => setDraft(savedConfig)}
+              variant="primary"
+              disabled={readOnly || !isDirty}
+              leadingIcon={<Save size={14} />}
+              onClick={saveConfig}
             >
-              Khôi phục
+              {saving ? 'Đang lưu...' : 'Lưu cấu hình tự động'}
             </Button>
-          )}
-          <Button
-            type="button"
-            variant="primary"
-            disabled={readOnly || !isDirty}
-            leadingIcon={<Save size={14} />}
-            onClick={saveConfig}
-          >
-            {saving ? 'Đang lưu...' : 'Lưu cấu hình tự động'}
-          </Button>
+          </div>
         </div>
       </div>
-    </section>
+    </div>
   );
 }
 
-export function ClassAnnouncement({ token, c, filters = {}, scopeLabel }: { token: string; c: AcademicClassSummary; filters?: Record<string, string>; scopeLabel?: string }) {
+type AudienceMode = 'students' | 'lecturers' | 'all' | 'custom';
+type RecipientCandidate = {
+  email: string;
+  name: string;
+  role: 'student' | 'lecturer';
+  studentId?: string;
+  classCodes?: string[];
+  workUnit?: string;
+  roles?: string[];
+  count?: number;
+};
+
+const AUDIENCE_OPTIONS: { value: AudienceMode; label: string }[] = [
+  { value: 'students', label: 'Sinh viên' },
+  { value: 'lecturers', label: 'Giảng viên' },
+  { value: 'all', label: 'Sinh viên & Giảng viên' },
+  { value: 'custom', label: 'Cá nhân cụ thể' },
+];
+
+export function ClassAnnouncement({
+  token,
+  c,
+  campaign,
+  classes = [],
+  filters = {},
+  scopeLabel,
+  onScopeChange,
+  autoOpenSettings = false,
+  onCloseAutoSettings,
+  onCampaignSaved,
+}: {
+  token: string;
+  c: AcademicClassSummary;
+  campaign?: CampaignSummary;
+  classes?: AcademicClassSummary[];
+  filters?: Record<string, string>;
+  scopeLabel?: string;
+  onScopeChange?: (patch: Record<string, string>) => void;
+  autoOpenSettings?: boolean;
+  onCloseAutoSettings?: () => void;
+  onCampaignSaved?: () => Promise<void>;
+}) {
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<any>(null);
+  const [audience, setAudience] = useState<AudienceMode>('students');
+  const [settingsOpen, setSettingsOpen] = useState(autoOpenSettings);
+  const [candidates, setCandidates] = useState<{ lecturers: RecipientCandidate[]; students: RecipientCandidate[] } | null>(null);
+  const [loadingCandidates, setLoadingCandidates] = useState(false);
+  const [pickerRole, setPickerRole] = useState<'all' | 'lecturer' | 'student'>('all');
+  const [pickerQuery, setPickerQuery] = useState('');
+  const [selectedRecipients, setSelectedRecipients] = useState<RecipientCandidate[]>([]);
+
+  const filterKey = JSON.stringify(filters);
+
+  useEffect(() => {
+    if (autoOpenSettings) setSettingsOpen(true);
+  }, [autoOpenSettings]);
 
   useEffect(() => {
     setPreview(null);
-  }, [c.id, JSON.stringify(filters)]);
+    setCandidates(null);
+  }, [c.id, filterKey]);
+
+  useEffect(() => {
+    if (audience !== 'custom') return;
+    let cancelled = false;
+    setLoadingCandidates(true);
+    const params = new URLSearchParams();
+    if (filters.courseCode) params.set('courseCode', filters.courseCode);
+    if (filters.classId) params.set('classId', filters.classId);
+    const qs = params.toString();
+    academicApi<{ lecturers: RecipientCandidate[]; students: RecipientCandidate[] }>(
+      token,
+      `/api/admin/campaigns/${c.id}/announcements/recipients${qs ? `?${qs}` : ''}`,
+      'GET'
+    )
+      .then(res => {
+        if (cancelled) return;
+        setCandidates(res);
+        const validSet = new Set([
+          ...res.lecturers.map(x => x.email.toLowerCase()),
+          ...res.students.map(x => x.email.toLowerCase()),
+        ]);
+        setSelectedRecipients(prev => prev.filter(item => validSet.has(item.email.toLowerCase())));
+      })
+      .catch(err => {
+        if (!cancelled) toast.error(err.message || 'Không tải được danh sách sinh viên và giảng viên.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingCandidates(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [audience, token, c.id, filterKey]);
+
+  const closeSettings = () => {
+    setSettingsOpen(false);
+    onCloseAutoSettings?.();
+  };
+
+  const selectedEmailSet = new Set(selectedRecipients.map(r => r.email.toLowerCase()));
+  const toggleRecipient = (person: RecipientCandidate) => {
+    setPreview(null);
+    const key = person.email.toLowerCase();
+    setSelectedRecipients(prev =>
+      prev.some(r => r.email.toLowerCase() === key)
+        ? prev.filter(r => r.email.toLowerCase() !== key)
+        : [...prev, person]
+    );
+  };
+
+  const allCandidates: RecipientCandidate[] = candidates
+    ? [
+        ...(pickerRole === 'student' ? [] : candidates.lecturers),
+        ...(pickerRole === 'lecturer' ? [] : candidates.students),
+      ]
+    : [];
+  const normalizedQuery = normalizeSearchText(pickerQuery);
+  const filteredCandidates = normalizedQuery
+    ? allCandidates.filter(person => {
+        const hay = normalizeSearchText(
+          `${person.name} ${person.studentId || ''} ${person.email} ${(person.classCodes || []).join(' ')} ${person.workUnit || ''}`
+        );
+        return hay.includes(normalizedQuery);
+      })
+    : allCandidates;
+
+  const autoKeys = AUTO_NOTIFICATION_GROUPS.flatMap(g =>
+    g.items.filter(item => !item.projectOnly || campaign?.group === 'project').map(i => i.key)
+  );
+  const autoCfg = campaign
+    ? { ...DEFAULT_AUTO_NOTIFICATIONS, ...(campaign.settings.autoNotifications || {}) }
+    : null;
+  const emailActiveCount = autoCfg ? autoKeys.filter(k => autoCfg[k] === 'website_and_email').length : 0;
+
+  const courseCodes = [...new Set(classes.map(item => item.courseCode))];
+  const visibleClasses = classes.filter(item => !filters.courseCode || item.courseCode === filters.courseCode);
+
+  const audienceSummary =
+    audience === 'custom'
+      ? selectedRecipients.length
+        ? `Gửi tới ${selectedRecipients.length} người nhận đã chọn`
+        : 'Chọn một hoặc nhiều sinh viên / giảng viên cụ thể'
+      : audience === 'lecturers'
+      ? `Gửi tới giảng viên được phân công trong ${scopeLabel || 'Toàn nhóm môn'}`
+      : audience === 'all'
+      ? `Gửi tới tất cả sinh viên và giảng viên trong ${scopeLabel || 'Toàn nhóm môn'}`
+      : `Gửi tới sinh viên trong ${scopeLabel || 'Toàn nhóm môn'}`;
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
-      {/* Main card */}
       <section className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-6 space-y-5">
-        <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-100">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-4 border-b border-slate-100">
           <div>
             <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
               <Bell size={18} className="text-[#034ea1]" /> Soạn thông báo nhóm môn
             </h3>
-            <p className="text-xs text-slate-500 mt-1">
-              Phạm vi gửi: <strong className="text-slate-800">{scopeLabel || 'Toàn nhóm môn trong học kỳ'}</strong>. Chỉ sinh viên đang tham gia và giảng viên được phân công trong phạm vi sẽ nhận được thông báo.
-            </p>
+            <p className="text-xs text-slate-500 mt-1">{audienceSummary}.</p>
           </div>
+          {campaign && onCampaignSaved && (
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-blue-50/60 hover:border-[#034ea1]/30 text-xs font-semibold text-slate-700 hover:text-[#034ea1] transition-colors cursor-pointer shrink-0 self-start"
+            >
+              <SlidersHorizontal size={14} className="text-[#034ea1]" />
+              <span>Thông báo tự động</span>
+              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">
+                Email {emailActiveCount}/{autoKeys.length}
+              </span>
+            </button>
+          )}
         </div>
 
         <form
@@ -1142,6 +1340,10 @@ export function ClassAnnouncement({ token, c, filters = {}, scopeLabel }: { toke
           onChange={() => setPreview(null)}
           onSubmit={async e => {
             e.preventDefault();
+            if (audience === 'custom' && selectedRecipients.length === 0) {
+              toast.error('Vui lòng chọn ít nhất một sinh viên hoặc giảng viên nhận thông báo.');
+              return;
+            }
             const f = new FormData(e.currentTarget);
             setBusy(true);
             setPreview(null);
@@ -1150,7 +1352,8 @@ export function ClassAnnouncement({ token, c, filters = {}, scopeLabel }: { toke
                 subject: f.get('subject'),
                 body: f.get('body'),
                 deliveryMode: f.get('deliveryMode'),
-                includeLecturers: f.has('includeLecturers'),
+                audience,
+                ...(audience === 'custom' ? { recipientEmails: selectedRecipients.map(r => r.email) } : {}),
                 ...filters,
               });
               setPreview(res);
@@ -1161,6 +1364,208 @@ export function ClassAnnouncement({ token, c, filters = {}, scopeLabel }: { toke
             }
           }}
         >
+          {/* Đối tượng & phạm vi gửi */}
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 space-y-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                <Users size={14} className="text-[#034ea1]" /> Đối tượng nhận
+              </span>
+              <div
+                role="radiogroup"
+                aria-label="Đối tượng nhận thông báo"
+                className="inline-flex flex-wrap items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200/80"
+              >
+                {AUDIENCE_OPTIONS.map(opt => {
+                  const active = audience === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => {
+                        setAudience(opt.value);
+                        setPreview(null);
+                      }}
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-all cursor-pointer ${
+                        active
+                          ? 'bg-[#034ea1] text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {onScopeChange && classes.length > 0 && (
+              <div className="grid sm:grid-cols-2 gap-3" aria-label="Phạm vi thông báo">
+                <FormField label="Học phần">
+                  <select
+                    aria-label="Gửi tới học phần"
+                    className={academicInput}
+                    value={filters.courseCode || ''}
+                    onChange={e => onScopeChange({ courseCode: e.target.value, classId: '' })}
+                  >
+                    <option value="">Toàn nhóm môn</option>
+                    {courseCodes.map(code => (
+                      <option key={code} value={code}>
+                        {code}
+                      </option>
+                    ))}
+                  </select>
+                </FormField>
+                <FormField label="Lớp">
+                  <select
+                    aria-label="Gửi tới lớp"
+                    className={academicInput}
+                    value={filters.classId || ''}
+                    onChange={e => onScopeChange({ classId: e.target.value })}
+                  >
+                    <option value="">Tất cả lớp trong phạm vi</option>
+                    {visibleClasses.map(item => (
+                      <option key={item.id} value={item.id}>
+                        {item.code}
+                      </option>
+                    ))}
+                  </select>
+                </FormField>
+              </div>
+            )}
+
+            {audience === 'custom' && (
+              <div className="space-y-3 pt-1">
+                {selectedRecipients.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {selectedRecipients.map(person => (
+                      <span
+                        key={person.email}
+                        className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full bg-blue-50 text-[#034ea1] border border-blue-200/80 text-[11px] font-medium"
+                      >
+                        <span className="font-semibold">{person.name}</span>
+                        <span className="text-[10px] text-slate-500">
+                          {person.role === 'lecturer' ? 'GV' : person.studentId || 'SV'}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Bỏ chọn ${person.name}`}
+                          onClick={() => toggleRecipient(person)}
+                          className="p-0.5 rounded-full hover:bg-blue-100 text-[#034ea1] cursor-pointer"
+                        >
+                          <X size={12} />
+                        </button>
+                      </span>
+                    ))}
+                    {selectedRecipients.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedRecipients([]);
+                          setPreview(null);
+                        }}
+                        className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 px-1.5 py-0.5 cursor-pointer"
+                      >
+                        Bỏ chọn tất cả
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="p-2.5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center gap-2">
+                    <div className="relative flex-1">
+                      <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                      <input
+                        type="text"
+                        aria-label="Tìm sinh viên hoặc giảng viên"
+                        value={pickerQuery}
+                        onChange={e => setPickerQuery(e.target.value)}
+                        placeholder="Tìm theo tên, MSSV hoặc email giảng viên / sinh viên..."
+                        className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#034ea1] focus:bg-white"
+                      />
+                    </div>
+                    <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 text-[11px] font-semibold shrink-0 self-start sm:self-center">
+                      {[
+                        ['all', `Tất cả (${(candidates?.lecturers.length || 0) + (candidates?.students.length || 0)})`],
+                        ['lecturer', `GV (${candidates?.lecturers.length || 0})`],
+                        ['student', `SV (${candidates?.students.length || 0})`],
+                      ].map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setPickerRole(key as 'all' | 'lecturer' | 'student')}
+                          className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
+                            pickerRole === key ? 'bg-white text-[#034ea1] shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                    {loadingCandidates ? (
+                      <div className="py-6 text-center text-xs text-slate-400">Đang tải danh sách người nhận...</div>
+                    ) : filteredCandidates.length === 0 ? (
+                      <div className="py-6 text-center text-xs text-slate-400">
+                        Không tìm thấy sinh viên hoặc giảng viên phù hợp.
+                      </div>
+                    ) : (
+                      filteredCandidates.slice(0, 80).map(person => {
+                        const checked = selectedEmailSet.has(person.email.toLowerCase());
+                        return (
+                          <label
+                            key={person.email}
+                            className={`px-3.5 py-2 flex items-center justify-between gap-3 text-xs cursor-pointer transition-colors ${
+                              checked ? 'bg-blue-50/60' : 'hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleRecipient(person)}
+                                className="rounded border-slate-300 text-[#034ea1] focus:ring-[#034ea1]"
+                              />
+                              <div className="min-w-0">
+                                <div className="font-semibold text-slate-800 truncate">
+                                  {person.name}
+                                  {person.studentId && <span className="text-slate-400 font-normal ml-1.5 font-mono text-[11px]">{person.studentId}</span>}
+                                </div>
+                                <div className="text-[11px] text-slate-400 truncate">
+                                  {person.email}
+                                  {person.role === 'lecturer' && person.roles?.length ? ` · ${person.roles.join(', ')}` : ''}
+                                  {person.role === 'student' && person.classCodes?.length ? ` · ${person.classCodes.join(', ')}` : ''}
+                                </div>
+                              </div>
+                            </div>
+                            <span
+                              className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+                                person.role === 'lecturer'
+                                  ? 'bg-blue-50 text-[#034ea1]'
+                                  : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              {person.role === 'lecturer' ? 'Giảng viên' : 'Sinh viên'}
+                            </span>
+                          </label>
+                        );
+                      })
+                    )}
+                    {filteredCandidates.length > 80 && (
+                      <div className="px-3.5 py-2 text-[11px] text-slate-400 text-center bg-slate-50/60">
+                        Đang hiển thị 80/{filteredCandidates.length} kết quả — nhập thêm từ khóa để thu hẹp.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           <FormField label="Tiêu đề thông báo">
             <input
               name="subject"
@@ -1182,29 +1587,20 @@ export function ClassAnnouncement({ token, c, filters = {}, scopeLabel }: { toke
             />
           </FormField>
 
-          <div className="grid sm:grid-cols-2 gap-4 items-center">
-            <FormField label="Phương thức gửi">
-              <select name="deliveryMode" className={academicInput}>
-                <option value="website_only">Chỉ thông báo trong hệ thống website</option>
-                <option value="website_and_email">Thông báo trong website và gửi email</option>
-              </select>
-            </FormField>
-
-            <div className="sm:pt-5">
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer p-2 rounded-xl hover:bg-slate-50 transition-colors">
-                <input
-                  type="checkbox"
-                  name="includeLecturers"
-                  className="rounded border-slate-300 text-[#034ea1] focus:ring-[#034ea1]"
-                />
-                <Users size={15} className="text-slate-500" />
-                <span>Gửi kèm cả giảng viên trong phạm vi</span>
-              </label>
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-1">
+            <div className="sm:w-80">
+              <FormField label="Phương thức gửi">
+                <select name="deliveryMode" className={academicInput}>
+                  <option value="website_only">Chỉ thông báo trong hệ thống website</option>
+                  <option value="website_and_email">Thông báo trong website và gửi email</option>
+                </select>
+              </FormField>
             </div>
-          </div>
-
-          <div className="pt-2 flex justify-end">
-            <Button type="submit" variant="primary" disabled={busy || c.status !== 'active'}>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={busy || c.status !== 'active' || (audience === 'custom' && selectedRecipients.length === 0)}
+            >
               Xem trước người nhận
             </Button>
           </div>
@@ -1242,7 +1638,7 @@ export function ClassAnnouncement({ token, c, filters = {}, scopeLabel }: { toke
                       <span className="text-slate-400 ml-2 font-mono text-[11px]">{r.email}</span>
                     </div>
                     <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                      r.role === 'lecturer' ? 'bg-amber-50 text-amber-800' : 'bg-slate-100 text-slate-700'
+                      r.role === 'lecturer' ? 'bg-blue-50 text-[#034ea1]' : 'bg-slate-100 text-slate-700'
                     }`}>
                       {r.role === 'lecturer' ? 'Giảng viên' : 'Sinh viên'}
                     </span>
@@ -1282,6 +1678,16 @@ export function ClassAnnouncement({ token, c, filters = {}, scopeLabel }: { toke
           </div>
         )}
       </section>
+
+      {campaign && onCampaignSaved && (
+        <AutoNotificationDialog
+          open={settingsOpen}
+          onClose={closeSettings}
+          token={token}
+          campaign={campaign}
+          onSaved={onCampaignSaved}
+        />
+      )}
     </div>
   );
 }
